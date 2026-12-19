@@ -1,6 +1,6 @@
 # Max OS — From-Scratch Build Spec (Gemini Live 1)
 
-Status: v0.2 · Android 8.0+ (minSdk 26), targetSdk 35 · Dev: macOS + Android Studio
+Status: v0.3 (final for build start) · Android 8.0+ (minSdk 26), targetSdk 35 · Dev: macOS + Android Studio
 Model: `models/gemini-live-1` over **BidiGenerateContent** (same API as the AI Studio Python sample)
 Later/optional: `gemini-live-duplex-1` behind the same `LiveBackend` interface
 
@@ -15,7 +15,7 @@ Later/optional: `gemini-live-duplex-1` behind the same `LiveBackend` interface
 | D3 | All agent logic lives in `MaxOsForegroundService` (type `microphone`). | Keeps working across app switches and screen-off. |
 | D4 | **Gemini Live 1** as the voice brain. | GA, 70+ languages (Taglish), 2,000+ voices, turn-based (safer confirmations), background reasoning with spoken progress (`thinking_level` low+), accepts mid-session **text** (lets the app push updates), cheap: ≈ $0.005/min audio in + $0.018/min audio out (paid tier). |
 | D5 | Transport: **BidiGenerateContent WebSocket** first. | Matches the working AI Studio sample (compression, voice, search). Live Interactions API is the alternative transport (same model) — keep `LiveBackend` swappable. |
-| D6 | **Hybrid control**: Live 1 does short actions directly; an **Operator** coworker runs long multi-step jobs; the accessibility tree is ground truth, optional 1 FPS screen video is context. | Accuracy (tree ids, verified results) + coverage (vision for unlabeled UIs, Operator for long flows). |
+| D6 | **Hybrid control**: Live 1 does short actions directly; an **Operator** coworker runs long multi-step jobs; the accessibility tree is ground truth; a **screenshot is taken only on demand** (`look_at_screen`) for apps with empty/unlabeled trees (games, canvas apps). No continuous screen sharing in v1. | Accuracy (exact node ids and positions, no pixel guessing) + coverage (vision when the tree is thin, Operator for long flows) + privacy (only the needed moment leaves the phone) + lower cost. |
 | D7 | BYOK: API key in Android Keystore; native socket sends `x-goog-api-key` header (never in the URL/logs). | Personal build. Ephemeral tokens only if distributed. |
 | D8 | Session-based, not always-on. Starts from the orb; ends on goodbye or idle. | Privacy (bystanders) and cost. |
 | D9 | Paid tier for real use. | Free-tier data may be used to improve Google products — and Max OS sends screen content. |
@@ -47,7 +47,7 @@ Expected shapes (verify against captures):
   "outputAudioTranscription": {}
 }}
 ```
-Client → server: `realtimeInput` (`audio` 16 kHz PCM16 base64, `video` JPEG ≤ 1 FPS), `clientContent` (text turns), `toolResponse` (`functionResponses[{id, name, response}]`).
+Client → server: `realtimeInput` (`audio` 16 kHz PCM16 base64, `video` JPEG, used only for one-off snapshots), `clientContent` (text turns), `toolResponse` (`functionResponses[{id, name, response}]`).
 Server → client: `setupComplete`, `serverContent` (`modelTurn.parts[].inlineData` 24 kHz PCM, `inputTranscription`, `outputTranscription`, `interrupted`, `turnComplete`, `generationComplete`), `toolCall` (`functionCalls[{id, name, args}]`), `toolCallCancellation` (`ids`), `goAway` (`timeLeft`), `sessionResumptionUpdate` (`newHandle`, `resumable`), `usageMetadata`.
 
 ---
@@ -61,7 +61,7 @@ Server → client: `setupComplete`, `serverContent` (`modelTurn.parts[].inlineDa
 │ Captioner ◀─transcripts─ Dispatcher ─toolCall─▶ ToolRouter ─▶ SafetyGuard ─▶ Actuator     │
 │                             │                       │                ▲         │          │
 │                          Ledger              Operator (coworker) ────┘   ScreenReader     │
-│                                              ScreenShare (1 FPS)       SettleWatcher      │
+│                                              ScreenSnapshot            SettleWatcher      │
 └──────────────────────────────────────────────────────────────────────────────────────────┘
    Compose UI (Activity) · Orb overlay (TYPE_ACCESSIBILITY_OVERLAY) · MaxOsAccessibilityService
 ```
@@ -126,7 +126,7 @@ Rules: ≤ 15 tools, short descriptions, each returns in < 12 s (client hard tim
 | 10 | `task_status` | `task_id` | On-demand progress. |
 | 11 | `stop_task` | `task_id?` | Cancel Operator task(s) and in-flight gestures. |
 | 12 | `confirm_action` | `confirmation_id, user_words` | Runs a held action if ConfirmationBroker verifies (§5.6). |
-| 13 | `screen_share` | `on` | 1 FPS screen frames on/off (privacy pauses apply). |
+| 13 | `look_at_screen` | `reason?` | Takes ONE screenshot (privacy rules apply) and sends it to the model as an image; for unlabeled icons, games, canvas apps. |
 | 14 | `end_session` | — | After goodbye, client closes the session. |
 | — | `googleSearch` | built-in | Web facts. |
 
@@ -145,14 +145,14 @@ Rules: ≤ 15 tools, short descriptions, each returns in < 12 s (client hard tim
  {"name":"task_status","description":"Check a background task.","parameters":{"type":"OBJECT","properties":{"task_id":{"type":"STRING"}},"required":["task_id"]}},
  {"name":"stop_task","description":"Stop background task(s) now.","parameters":{"type":"OBJECT","properties":{"task_id":{"type":"STRING"}}}},
  {"name":"confirm_action","description":"Run a held sensitive action after the user clearly said yes.","parameters":{"type":"OBJECT","properties":{"confirmation_id":{"type":"STRING"},"user_words":{"type":"STRING"}},"required":["confirmation_id","user_words"]}},
- {"name":"screen_share","description":"Turn live screen viewing on or off.","parameters":{"type":"OBJECT","properties":{"on":{"type":"BOOLEAN"}},"required":["on"]}},
+ {"name":"look_at_screen","description":"Take one screenshot when read_screen is empty or an icon has no label. You will see the image next.","parameters":{"type":"OBJECT","properties":{"reason":{"type":"STRING"}}}},
  {"name":"end_session","description":"End the conversation after saying goodbye.","parameters":{"type":"OBJECT","properties":{}}}
 ]
 ```
 
 ### 4.2 Concurrency (ToolRouter)
 - Actuating tools (`tap`, `tap_xy`, `type_text`, `scroll`, `go`, `open_app`, `confirm_action`) run one at a time (single-flight queue).
-- `read_screen`, `wait_for`, `task_status`, `screen_share` may run alongside.
+- `read_screen`, `wait_for`, `task_status`, `look_at_screen` may run alongside.
 - While an Operator task runs, direct actuating tools return `blocked`.
 - Every call has a cancellation token (orb tap "stop", `stop_task`, `toolCallCancellation`).
 
@@ -193,9 +193,12 @@ Debounced window/content events; settled = 300 ms quiet or 3 s max. Actuating to
 - `confirm_action` passes only if the client's own **final user transcript** in the last 15 s contains an explicit yes ("yes", "send it", "go ahead", "oo", "sige", "tuloy"). The model's `user_words` is cross-checked, not trusted.
 - Payments/transfers: also require an on-screen **Approve** tap; the tap is reported to the model as an `(Max OS update)` turn.
 
-### 5.7 ScreenShare (optional context)
-- `AccessibilityService.takeScreenshot` (API 30+) → ≤ 1 FPS, ≤ 1280 px, JPEG ~0.8, `realtimeInput.video`. ⚠ verify the device sustains 1 FPS.
-- Privacy pauses: secure screens, visible password fields, banking/wallet/health apps, Max OS settings. Red dot on the orb while streaming. Off by default.
+### 5.7 ScreenSnapshot (on demand only)
+- Triggered only by `look_at_screen` (or by the Operator when the tree is thin). No continuous streaming in v1.
+- `AccessibilityService.takeScreenshot` (API 30+) → ≤ 1280 px long edge, JPEG ~0.8; sent once as an image (`realtimeInput.video` single frame or an inline image part in `clientContent` — pick whichever the §1 capture shows the model actually uses), then the tool result says `done`.
+- Refused (status `blocked`, no image sent) on: secure screens, visible password fields, banking/wallet/health apps, Max OS settings.
+- Orb flashes once when a snapshot is taken, so the user knows the screen left the phone.
+- Continuous 1 FPS sharing is a possible later feature (M6), off by default, with the same privacy pauses.
 
 ### 5.8 Captioner
 Uses `inputTranscription` / `outputTranscription`; 3 rows, new row after ~900 ms pause or ~13 words.
@@ -216,7 +219,7 @@ You are Max, a voice assistant that operates this Android phone for the user.
 Speak like a calm coworker: one or two short sentences. The user mixes English and Filipino; reply in the same mix.
 
 How you work:
-- Before touching anything, call read_screen. Act one step at a time. Tap by id (like n12) or visible text; use tap_xy only for unlabeled icons.
+- Before touching anything, call read_screen. Act one step at a time. Tap by id (like n12) or visible text. If read_screen is nearly empty or the icon you need has no label, call look_at_screen, then use tap_xy.
 - For jobs with more than three steps, use run_task, tell the user you're on it, and keep talking with them while it runs.
 - Messages that start with "(Max OS update)" come from the phone app, not the user. Use them to report progress.
 - Never say something is done until a tool result or a Max OS update says done.
@@ -232,6 +235,7 @@ How you work:
 
 ### M0 — Setup (Mac)
 - [ ] Android Studio (Apple silicon), SDK 35, phone with USB debugging.
+- [ ] Emulator for UI/accessibility work: Pixel 8, API 35, **Google APIs** system image, **arm64-v8a**. Audio, echo and barge-in are tested on the real phone only.
 - [ ] New "Empty Activity (Compose)" project: `com.maxos.app`, minSdk 26, Kotlin DSL, version catalog.
 - [ ] Deps: coroutines, kotlinx-serialization, OkHttp, DataStore, Keystore/security-crypto, lifecycle-service. Tests: JUnit, coroutines-test, MockK, Turbine, Robolectric.
 - [ ] ktlint + detekt; GitHub Actions (lint, unit tests, debug APK).
@@ -260,19 +264,20 @@ How you work:
 - [ ] Operator loop, `run_task` / `task_status` / `stop_task`, update turns, confirmation and ask-user pauses.
 - ✅ 8+ step task completes while the user keeps chatting; "stop" halts within 1 s.
 
-### M5 — Screen share
-- [ ] 1 FPS frames with privacy pauses; `screen_share` tool; indicator.
-- ✅ Frames stop on password fields and banking apps.
+### M5 — Look at screen
+- [ ] ScreenSnapshot + `look_at_screen` tool; privacy refusals; orb flash.
+- ✅ Correctly taps an unlabeled icon in a canvas/game app via snapshot; refuses on password fields and banking apps.
 
 ### M6 — Hardening
 - [ ] `Live1InteractionsBackend` (optional) and `DuplexBackend` (experimental) behind `LiveBackend`.
+- [ ] Optional continuous screen share (1 FPS, off by default, privacy pauses).
 - [ ] Battery/thermal 30-min test; latency metrics; edge cases (rotation, keyboard over nodes, split-screen, calls, BT, network loss, revoked accessibility).
 - [ ] Release signing, R8, privacy text, ADRs.
 
 ---
 
 ## 8. Verify before/while coding
-- Exact Bidi wire shapes (from §1 captures).
+- Exact Bidi wire shapes (from §1 captures), including how a single snapshot image is best sent.
 - Whether Live 1 supports `NON_BLOCKING` function calls on Bidi (design works without it).
 - Live 1 connection lifetime and resumption-handle validity in practice.
 - Idle behavior when no audio is sent for minutes (mute).
