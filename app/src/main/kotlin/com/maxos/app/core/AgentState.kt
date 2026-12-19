@@ -1,0 +1,38 @@
+package com.maxos.app.core
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+
+enum class AgentPhase { Idle, Connecting, Listening, Thinking, Speaking, Reconnecting, Ending, Error }
+
+data class PendingConfirmation(val id: String, val question: String)
+
+data class AgentState(
+    val phase: AgentPhase = AgentPhase.Idle,
+    val acting: Boolean = false,
+    val awaitingConfirmation: Boolean = false,
+    val screenShare: Boolean = false,
+    val muted: Boolean = false,
+    /** 0..1 loudness of whoever is currently audible (mic while listening, speaker while speaking). */
+    val level: Float = 0f,
+    /** Model captions, newest last. */
+    val captions: List<String> = emptyList(),
+    val userLine: String = "",
+    val error: String? = null,
+    val confirmation: PendingConfirmation? = null
+) {
+    val active: Boolean get() = phase != AgentPhase.Idle && phase != AgentPhase.Error
+}
+
+/** Process-wide state shared between the foreground service and the UI. */
+object AgentStateHolder {
+    private val _state = MutableStateFlow(AgentState())
+    val state: StateFlow<AgentState> = _state
+    internal val mutable: MutableStateFlow<AgentState> get() = _state
+
+    fun update(block: (AgentState) -> AgentState) = _state.update(block)
+    fun reset() {
+        _state.value = AgentState()
+    }
+}

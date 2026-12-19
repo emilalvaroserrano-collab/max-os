@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Max OS</string>
+    <string name="accessibility_description">Lets Max read the screen and tap, type and scroll for you during a voice session you start. Screen text is sent to the Gemini API while Max is working. Banking, wallet and health apps are never read.</string>
+</resources>

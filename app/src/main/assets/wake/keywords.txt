@@ -1,0 +1,4 @@
+▁HE Y ▁MA X :1.0 #0.1 @HEY_MAX
+▁HE Y ▁MA X I E :1.0 #0.1 @HEY_MAXIE
+▁MA X I E :1.0 #0.1 @MAXIE
+▁MA X :1.0 #0.05 @MAX

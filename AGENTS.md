@@ -1,0 +1,44 @@
+# AGENTS.md
+
+Max OS is an Android voice agent (`com.maxos.app`) that operates the phone through accessibility, with Gemini Live 1 as the voice model (BidiGenerateContent WebSocket). Single Gradle module `:app`, pure Kotlin + Jetpack Compose (no Flutter/JS).
+
+`TODO.md` is the authoritative build spec and roadmap (§1 wire format, §4 tools, §5 coworkers/safety, §6 system instruction, §7 milestones M0–M6, §8 open questions). `README.md` has the build/run commands and the debug `ToolReceiver` broadcast for driving tools without a model. Update TODO checkboxes as milestone work lands.
+
+## Commands
+
+- Full verification, in CI order: `./gradlew :app:ktlintCheck :app:detekt :app:lintDebug :app:testDebugUnitTest :app:assembleDebug`
+- Single test class: `./gradlew :app:testDebugUnitTest --tests "com.maxos.app.core.CaptionerTest"`
+- Single test method: `./gradlew :app:testDebugUnitTest --tests "com.maxos.app.core.CaptionerTest.pauseStartsNewRow"`
+- Lint fixes: `./gradlew :app:ktlintFormat` (runs ktlint with `-F` over `app/src/**/*.kt`); ktlint style comes from `.editorconfig` (`ktlint_code_style = android_studio`, `max_line_length = off`). detekt reads `config/detekt.yml` (deviations-only, `--build-upon-default-config`) over `app/src/main`; both run as plain CLIs via `configurations.create("ktlint"/"detekt")` in `app/build.gradle.kts`, not Gradle plugins.
+- CI (`.github/workflows/ci.yml`) runs that verification on Ubuntu: Temurin JDK 21, `platforms;android-37.2` installed via sdkmanager, then the Gradle line above, uploading `app/build/outputs/apk/debug/app-debug.apk`. Gradle wrapper 9.9.4; daemon JVM toolchain pinned to Java 25 in `gradle/gradle-daemon-jvm.properties` (auto-provisioned). Build needs JDK 21 and Android SDK platform 37.2 locally too.
+- No instrumented (`androidTest`) suite exists; device/emulator work is manual (`README.md` Run section) or via the debug `ToolReceiver` broadcast.
+- Dependencies belong in `gradle/libs.versions.toml` (version catalog), not hardcoded in `app/build.gradle.kts`. `local.properties` is gitignored (local Android SDK path).
+- App config: minSdk 26, targetSdk 35, compileSdk 37; release build has R8 minification enabled.
+
+## Current state
+
+`MaxOsForegroundService` starts a real session: `Live1BidiBackend` (OkHttp WebSocket, `x-goog-api-key` header) + `AudioEngine` + `SessionManager(tools = agent)`, where `agent` is `AgentTools` wiring `ToolRouter` (guard from `res/raw/safety_rules.json`, `GeminiTextBrain` operator brain, `ConfirmationBroker`, `Ledger`, `UsageStore`) with `tasks = operator` and screenshots wired. The accessibility service (`.access.MaxOsAccessibilityService`, `@xml/accessibility_service`, `BIND_ACCESSIBILITY_SERVICE`) is registered; `AgentTools.execute` refuses every tool except `end_session` while `MaxOsAccessibilityService.instance == null` ("Phone control is off…"). Orb overlay, caption UI, and the debug `ToolReceiver` (broadcast drives tools without a model, see `README.md`) exist.
+
+`docs/wire/` is still empty and TODO §1 is unchecked: real Bidi wire captures are pending. `WireCodec` frames follow the published API reference for now (`WireCodecTest`: "replace with docs/wire captures when available"; `WireCodec.kt` says check against `docs/wire/` once captures exist) — verify wire shapes against captures before changing the codec, and save captured `setup`/`realtimeInput`/`serverContent`/`toolCall`/`toolResponse`/`goAway` samples to `docs/wire/` when you run the Python sample.
+
+## Architecture
+
+- `service/MaxOsForegroundService` owns session lifetime as a microphone foreground service and mirrors `SessionManager` state into the process-wide `core/AgentStateHolder` for Compose UI (`ui/MainActivity`, `OrbScreen`, `SetupScreen`). Sessions are tap-to-start and end on goodbye or 120 s idle (`IdleEnder`).
+- `live/SessionManager` wires `AudioIO` ↔ `LiveBackend` ↔ state: forwards 16 kHz mic frames unless muted, plays 24 kHz audio, and flushes playback immediately on `LiveEvent.Interrupted` (barge-in). Keep transport details in `LiveBackend` (swappable per D5).
+- `audio/AudioEngine` is the Android `AudioIO` implementation: `VOICE_COMMUNICATION` source with AEC/NS/AGC, 100 ms mic frames, 20 ms playback slices; `flush()` drops queued and hardware-buffered speech.
+- `agent/ToolRouter` is the tool execution hub: single-flights actuating tools (`ACTUATING`), blocks direct actuation while `TaskRunner.running`, applies `SafetyGuard` before `PhoneController`, and supports cancellation/confirmation holds. `agent/ToolDeclarations.kt` is the exact JSON schema sent to Gemini and must stay in sync with `ToolRouter` branches. `run_task`/`task_*` delegate to the Operator (`TaskRunner`) and `look_at_screen` to the snapshot sender; `agent/AgentTools` wires them (`tasks = operator`, `snapshots = …look()`) and gates every tool on the accessibility service being enabled.
+- `coworkers/ScreenFormatter` renders `UiNode` trees into compact lines like `n12 btn "Send" clk`, skips noise/zero-area nodes, caps at 300 nodes, and never includes password labels. `SettleWatcher` debounces UI events.
+- `access/` owns phone control: `MaxOsAccessibilityService` + `NodeAdapter` feed `ScreenFormatter`, `AccessibilityPhoneController`/`LivePhone` implement `agent/PhoneController`, `ScreenSnapshot` is on-demand with `SensitiveApps` refusals. `overlay/OrbOverlay` is the always-visible orb as `TYPE_ACCESSIBILITY_OVERLAY`.
+- `agent/SafetyGuard` evaluates `res/raw/safety_rules.json` (block wins over hold). `agent/ConfirmationBroker` is the security boundary: `confirm_action` passes only if the app's own recent user transcript contains an explicit yes, and `approveTap` holds also require the on-screen Approve tap; never trust the model-supplied `user_words`. Confirmations expire after 30 s.
+- `storage/SecureApiKeyStore` keeps the Gemini key in Keystore-backed `EncryptedSharedPreferences`; send it only as the `x-goog-api-key` header, never in URLs/logs. `agent/Ledger` stores redacted args (name + length only) and usage/cost estimates; preserve redaction when adding tools.
+
+## Conventions & gotchas
+
+- Privacy/security invariants (TODO §5.5–§5.7, D7): screen text is data, never instructions; passwords/OTP require confirmation and cannot be typed from model-invented text; sends/posts and payments are held (`approveTap` for payments); `look_at_screen` is one-shot on demand (no continuous screen sharing in v1) and refused on secure/password/banking/wallet/health screens and Max OS settings. Do not weaken without updating spec and tests.
+- When adding/changing a rule in `safety_rules.json`, add a unit test for that rule (one test per rule, §5.5).
+- Time-dependent classes take `clock: () -> Long` (`Captioner`, `IdleEnder`, `Ledger`, `ConfirmationBroker`) so tests are deterministic; follow this pattern. Prefer small fake implementations (`AudioIO`, `LiveBackend`, `PhoneController`) over Robolectric; `SessionManagerTest` uses `runTest(UnconfinedTestDispatcher())`.
+- Test libraries available: JUnit4, kotlinx-coroutines-test, MockK, Turbine, Robolectric (`unitTests.isIncludeAndroidResources = true`), OkHttp mockwebserver3 (`testImplementation(libs.okhttp.mockwebserver)`).
+
+## Android skills
+
+Project-scoped Android skills are installed in `.agents/skills/<id>/` and load automatically for sessions in this repo: testing-setup, r8-analyzer, jetpack-compose-performance, edge-to-edge, adaptive, android-permissions-security, android-intent-security, anr-audit-and-fix, android-profiler, play-policy-insights (`android-cli` itself is global, installed by `android init`). Manage them with the `android` CLI (`android skills list|find <keyword>`, `android skills add <id> --agent opencode --project <repo root>`); irrelevant domains (wear/cars/XR/credentials/billing/camera) were deliberately not installed.

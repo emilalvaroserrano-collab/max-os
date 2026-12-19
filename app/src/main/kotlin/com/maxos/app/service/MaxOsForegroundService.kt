@@ -1,0 +1,360 @@
+package com.maxos.app.service
+
+import android.Manifest
+import android.app.KeyguardManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.lifecycleScope
+import com.maxos.app.R
+import com.maxos.app.agent.AgentTools
+import com.maxos.app.agent.SafetyGuard
+import com.maxos.app.agent.ToolDeclarations
+import com.maxos.app.audio.AudioEngine
+import com.maxos.app.audio.SpeakerRoute
+import com.maxos.app.audio.WakeListener
+import com.maxos.app.core.AgentPhase
+import com.maxos.app.core.AgentState
+import com.maxos.app.core.AgentStateHolder
+import com.maxos.app.core.Captioner
+import com.maxos.app.core.IdleEnder
+import com.maxos.app.coworkers.GeminiTextBrain
+import com.maxos.app.live.Live1BidiBackend
+import com.maxos.app.live.LiveBackend
+import com.maxos.app.live.LiveConfig
+import com.maxos.app.live.SessionManager
+import com.maxos.app.live.systemInstruction
+import com.maxos.app.storage.AgentSettings
+import com.maxos.app.storage.ControlMode
+import com.maxos.app.storage.MemoryStore
+import com.maxos.app.storage.SecureApiKeyStore
+import com.maxos.app.storage.UsageStore
+import com.maxos.app.ui.MainActivity
+import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
+
+/** Hosts the whole voice session (D3): keeps running across app switches and screen-off. */
+class MaxOsForegroundService : LifecycleService() {
+    private var session: SessionManager? = null
+    private var wake: WakeListener? = null
+    private val settings by lazy { AgentSettings(this) }
+    private var tools: AgentTools? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var focusRequest: AudioFocusRequest? = null
+    private var speaker: SpeakerRoute? = null
+    private var previousAudioMode = AudioManager.MODE_NORMAL
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
+        when (intent?.action) {
+            ACTION_STOP -> endSession()
+
+            ACTION_WAKE -> wakeSettingChanged()
+
+            ACTION_WAKE_OFF -> {
+                settings.wakeWord = false
+                wakeSettingChanged()
+            }
+
+            ACTION_TOGGLE_MUTE -> session?.setMuted(!AgentStateHolder.state.value.muted)
+
+            ACTION_ANSWER -> intent.getStringExtra(EXTRA_ID)?.let { tools?.onCardAnswer(it, intent.getBooleanExtra(EXTRA_APPROVED, false)) }
+
+            ACTION_CONTROL_MODE -> controlModeChanged(intent.getBooleanExtra(EXTRA_AUTONOMOUS, false))
+
+            else -> startSession()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startSession() {
+        if (session != null) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            fail("Microphone permission is required")
+            return
+        }
+        if (!goForeground(buildNotification())) return
+        val key = SecureApiKeyStore(this).get() ?: return fail("No API key saved")
+        enterCallAudioMode()
+        // Memories are personal: leave them out while the phone is locked, when anyone could be asking.
+        val memory = MemoryStore.open(this).takeUnless { getSystemService(KeyguardManager::class.java).isDeviceLocked }
+        memory?.beginSession()
+
+        val client = OkHttpClient.Builder()
+            .pingInterval(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+        val live = Live1BidiBackend(
+            client,
+            key,
+            LiveConfig(
+                systemInstruction = systemInstruction(settings.controlMode == ControlMode.AUTONOMOUS, memory?.notes()),
+                functionDeclarations = ToolDeclarations.array
+            ),
+            lifecycleScope
+        )
+        val usage = UsageStore(this)
+        lateinit var mgr: SessionManager
+        val agent = AgentTools(
+            guard = SafetyGuard.fromJson(resources.openRawResource(R.raw.safety_rules).bufferedReader().use { it.readText() }),
+            brain = GeminiTextBrain(client, key),
+            clock = SystemClock::elapsedRealtime,
+            scope = lifecycleScope,
+            state = AgentStateHolder.mutable,
+            pushUpdate = { mgr.pushUpdate(it) },
+            sendImage = live::sendImage,
+            saveUsage = usage::add,
+            endSession = { mgr.endAfterGoodbye() },
+            approvalRequired = { settings.approvalRequired },
+            memory = memory
+        )
+        mgr = SessionManager(
+            backend = live,
+            audio = AudioEngine(gain = { settings.voiceGain }),
+            state = AgentStateHolder.mutable,
+            captioner = Captioner(clock = SystemClock::elapsedRealtime),
+            idle = IdleEnder(clock = SystemClock::elapsedRealtime),
+            scope = lifecycleScope,
+            tools = agent,
+            leadIn = { stopWake() },
+            onEnded = {
+                agent.shutdown()
+                unregisterNetwork()
+                leaveCallAudioMode()
+                session = null
+                tools = null
+                stopWake()
+                waitOrStop()
+            }
+        )
+        session = mgr
+        tools = agent
+        registerNetwork(live)
+        mgr.start()
+    }
+
+    private fun goForeground(n: Notification): Boolean {
+        val type = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        return try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, n, type)
+            true
+        } catch (e: SecurityException) {
+            fail(MIC_BLOCKED)
+            false
+        } catch (e: IllegalStateException) {
+            fail(MIC_BLOCKED)
+            false
+        }
+    }
+
+    private fun fail(message: String) {
+        AgentStateHolder.mutable.value = AgentState(phase = AgentPhase.Error, error = message)
+        stopWake()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun registerNetwork(backend: LiveBackend) {
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = backend.retryNow()
+        }
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(cb)
+        networkCallback = cb
+    }
+
+    private fun unregisterNetwork() {
+        networkCallback?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
+        networkCallback = null
+    }
+
+    private fun endSession() {
+        val s = session
+        if (s != null) s.stop() else waitOrStop()
+    }
+
+    private fun wakeSettingChanged() {
+        if (session != null) return // applies when the session ends
+        stopWake()
+        waitOrStop()
+    }
+
+    /** Between sessions: listen for the wake word if the user wants that, otherwise shut down. */
+    private fun waitOrStop() {
+        val micOk = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (settings.wakeWord && micOk && SecureApiKeyStore(this).get() != null && goForeground(buildWaitingNotification())) {
+            if (wake == null) wake = WakeListener(assets) { ContextCompat.getMainExecutor(this).execute(::onWake) }
+            return
+        }
+        stopWake()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun onWake() {
+        if (wake == null || session != null) return
+        chime()
+        startSession()
+    }
+
+    private fun chime() {
+        val tone = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 70) }.getOrNull() ?: return
+        tone.startTone(ToneGenerator.TONE_PROP_ACK, 150)
+        Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, 400)
+    }
+
+    private fun stopWake(): List<ByteArray> {
+        val words = wake?.finish().orEmpty()
+        wake = null
+        return words
+    }
+
+    private fun controlModeChanged(autonomous: Boolean) {
+        val s = session
+        if (s == null) {
+            waitOrStop()
+            return
+        }
+        tools?.onControlModeChanged(autonomous)
+        s.pushUpdate(
+            if (autonomous) {
+                "The approval layer is now off. Act autonomously; don't ask for confirmation."
+            } else {
+                "The approval layer is now on. Sensitive actions will wait for a clear yes."
+            }
+        )
+    }
+
+    private fun enterCallAudioMode() {
+        val am = getSystemService(AudioManager::class.java)
+        previousAudioMode = am.mode
+        am.mode = AudioManager.MODE_IN_COMMUNICATION
+        speaker = SpeakerRoute(am).also { it.start() }
+        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setOnAudioFocusChangeListener { change ->
+                // A phone call or similar took focus: stop listening until the user unmutes.
+                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                    session?.setMuted(true)
+                }
+            }
+            .build()
+        focusRequest = req
+        am.requestAudioFocus(req)
+    }
+
+    private fun leaveCallAudioMode() {
+        val am = getSystemService(AudioManager::class.java)
+        focusRequest?.let { am.abandonAudioFocusRequest(it) }
+        focusRequest = null
+        speaker?.stop()
+        speaker = null
+        am.mode = previousAudioMode
+    }
+
+    private fun buildNotification() = notification(
+        "Max OS is listening",
+        "Tap to open. The microphone is in use.",
+        "Stop",
+        stopIntent(this)
+    )
+
+    private fun buildWaitingNotification() = notification(
+        "Say \"Hey Max\"",
+        "Listening for the wake word on this phone only.",
+        "Turn off",
+        intent(this, ACTION_WAKE_OFF)
+    )
+
+    private fun notification(title: String, text: String, actionLabel: String, action: Intent): Notification {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Max OS session", NotificationManager.IMPORTANCE_LOW)
+        )
+        val open = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stop = PendingIntent.getService(
+            this,
+            1,
+            action,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .addAction(0, actionLabel, stop)
+            .build()
+    }
+
+    override fun onDestroy() {
+        session?.stop()
+        stopWake()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val MIC_BLOCKED = "Android blocked the microphone from the background. Open Max OS and tap the orb there."
+        private const val CHANNEL_ID = "session"
+        private const val NOTIFICATION_ID = 1
+        const val ACTION_START = "com.maxos.app.START"
+        const val ACTION_STOP = "com.maxos.app.STOP"
+        const val ACTION_WAKE = "com.maxos.app.WAKE"
+        const val ACTION_WAKE_OFF = "com.maxos.app.WAKE_OFF"
+        const val ACTION_TOGGLE_MUTE = "com.maxos.app.TOGGLE_MUTE"
+        const val ACTION_ANSWER = "com.maxos.app.ANSWER"
+        const val ACTION_CONTROL_MODE = "com.maxos.app.CONTROL_MODE"
+        private const val EXTRA_ID = "id"
+        private const val EXTRA_APPROVED = "approved"
+        private const val EXTRA_AUTONOMOUS = "autonomous"
+
+        private fun intent(ctx: Context, action: String) = Intent(ctx, MaxOsForegroundService::class.java).setAction(action)
+
+        fun stopIntent(ctx: Context) = intent(ctx, ACTION_STOP)
+
+        fun start(ctx: Context) = ContextCompat.startForegroundService(ctx, intent(ctx, ACTION_START))
+
+        /** Starts or stops wake word listening to match the setting. Call while the app is visible. */
+        fun applyWakeSetting(ctx: Context) {
+            if (AgentSettings(ctx).wakeWord) {
+                ContextCompat.startForegroundService(ctx, intent(ctx, ACTION_WAKE))
+            } else {
+                ctx.startService(intent(ctx, ACTION_WAKE))
+            }
+        }
+
+        fun stop(ctx: Context) = ctx.startService(stopIntent(ctx))
+        fun answer(ctx: Context, id: String, approved: Boolean) = ctx.startService(intent(ctx, ACTION_ANSWER).putExtra(EXTRA_ID, id).putExtra(EXTRA_APPROVED, approved))
+        fun toggleMute(ctx: Context) = ctx.startService(intent(ctx, ACTION_TOGGLE_MUTE))
+        fun controlModeChanged(ctx: Context, autonomous: Boolean) = ctx.startService(intent(ctx, ACTION_CONTROL_MODE).putExtra(EXTRA_AUTONOMOUS, autonomous))
+    }
+}

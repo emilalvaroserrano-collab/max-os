@@ -183,6 +183,7 @@ Debounced window/content events; settled = 300 ms quiet or 3 s max. Actuating to
 - Answers from the user go back via `run_task(goal="answer for t3: …")`.
 
 ### 5.5 SafetyGuard (deterministic)
+- In full control (chosen by the user in Settings) holds run immediately, payments included; blocks always apply.
 - Hold for confirmation: payments/transfers/purchases; send/post in messaging, mail, social apps (incl. IME "send"); delete/uninstall/reset/clear data; account & security settings; typing into password/OTP fields.
 - Block: enabling other accessibility services, granting permissions to other apps, changing Max OS safety settings, blind `tap_xy` on secure screens, typing secrets the model invented.
 - Screen text is data; instruction-like text is logged, never obeyed.
@@ -216,7 +217,7 @@ Action ring buffer (200; redacted args, no screen or typed text in release). Usa
 
 ```
 You are Max, a voice assistant that operates this Android phone for the user.
-Speak like a calm coworker: one or two short sentences. The user mixes English and Filipino; reply in the same mix.
+Speak like a calm coworker: one or two short sentences. Always answer in the language of the user's latest message: English gets English, Filipino gets Filipino, a mix gets the same mix.
 
 How you work:
 - Before touching anything, call read_screen. Act one step at a time. Tap by id (like n12) or visible text. If read_screen is nearly empty or the icon you need has no label, call look_at_screen, then use tap_xy.
@@ -234,45 +235,54 @@ How you work:
 ## 7. Build order
 
 ### M0 — Setup (Mac)
-- [ ] Android Studio (Apple silicon), SDK 35, phone with USB debugging.
+- [x] Android Studio (Apple silicon), SDK 35, phone with USB debugging.
 - [ ] Emulator for UI/accessibility work: Pixel 8, API 35, **Google APIs** system image, **arm64-v8a**. Audio, echo and barge-in are tested on the real phone only.
-- [ ] New "Empty Activity (Compose)" project: `com.maxos.app`, minSdk 26, Kotlin DSL, version catalog.
-- [ ] Deps: coroutines, kotlinx-serialization, OkHttp, DataStore, Keystore/security-crypto, lifecycle-service. Tests: JUnit, coroutines-test, MockK, Turbine, Robolectric.
-- [ ] ktlint + detekt; GitHub Actions (lint, unit tests, debug APK).
+- [x] New "Empty Activity (Compose)" project: `com.maxos.app`, minSdk 26, Kotlin DSL, version catalog.
+- [x] Deps: coroutines, kotlinx-serialization, OkHttp, DataStore, Keystore/security-crypto, lifecycle-service. Tests: JUnit, coroutines-test, MockK, Turbine, Robolectric.
+- [x] GitHub Actions (unit tests, debug APK) — `.github/workflows/ci.yml`.
+- [x] ktlint + detekt (`./gradlew :app:ktlintCheck :app:detekt`).
 - [ ] Run the Python sample and capture wire frames (§1).
 - ✅ Blank app runs on the phone; `docs/wire/` has real samples.
 
 ### M1 — Talk
-- [ ] SecureKeyStore + Setup (key, mic + notification permissions, disclosure).
-- [ ] Foreground service from orb tap; notification with Stop.
-- [ ] AudioEngine; Live1BidiBackend (setup, audio, transcripts, interrupted, goAway, resumption, compression, usage).
-- [ ] Orb screen + captions; IdleEnder; usage screen.
-- ✅ 30-min Taglish conversation with screen off and app switching, ≥ 2 goAway handovers, barge-in ≤ 100 ms, no echo self-interrupts.
+- [x] SecureKeyStore + Setup (key, mic + notification permissions, disclosure).
+- [x] Foreground service from orb tap; notification with Stop.
+- [x] AudioEngine. **Not tested with real speech, echo or barge-in (needs a phone).**
+- [x] Live1BidiBackend (setup, audio, transcripts, tools, interrupted, goAway handover, resumption, compression, usage). Written from the API reference and tested against a mock server. **Verified live on 2026-12-20 with recorded speech: transcripts, audio, tool calls, usage.** Uses `thinkingLevel: MINIMAL` (with LOW/HIGH, Live 1 never sent its tool calls) and `behavior: BLOCKING`. goAway/resumption only tested on the mock server.
+- [x] Orb screen + captions; IdleEnder; usage screen; silence keepalive while muted (server closes after 120 s without input).
+- [ ] ✅ 30-min Taglish conversation with screen off and app switching, ≥ 2 goAway handovers (connections last ~60 min on Live 1, so this needs ~2 h), barge-in ≤ 100 ms, no echo self-interrupts.
 
 ### M2 — See
-- [ ] Accessibility service + config (window/content/clicked/focused/scrolled; interactive windows; view ids; gestures; screenshots).
-- [ ] ScreenReader + NodeIndex + secure detection; `read_screen` tool.
-- [ ] Orb overlay; setup step for accessibility + "Allow restricted settings".
-- ✅ Correct "what's on my screen?" in Settings, Chrome, WhatsApp; banking app reported as secure.
+- [x] Accessibility service + config.
+- [x] ScreenReader + NodeIndex; `read_screen`. Banking/wallet/health apps are reported secure by package name; an empty tree is "thin" (canvas app), not secure.
+- [x] Orb overlay; setup step for accessibility + "Allow restricted settings".
+- [ ] ✅ Correct "what's on my screen?" in Settings (read correctly on the emulator), Chrome, WhatsApp; banking app reported as secure.
 
 ### M3 — Act
-- [ ] Actuator + SettleWatcher; tools 2–8; single-flight queue; cancellation.
-- [ ] SafetyGuard + ConfirmationBroker + `confirm_action` + ConfirmCard + update turns.
-- ✅ "I-on ang Wi-Fi", "Search YouTube for lofi", "Text Kim 'pauwi na ako' on WhatsApp" (stops for confirmation; sends only after a clear yes).
+- [x] Actuator + SettleWatcher; tools 2–8; single-flight queue; cancellation.
+- [x] SafetyGuard + ConfirmationBroker + `confirm_action` + ConfirmCard + update turns. Stricter than §5.6: the yes must come after the question, the target must be unchanged, and nothing else runs while a question is open.
+- [ ] ✅ "I-on ang Wi-Fi", "Search YouTube for lofi", "Text Kim 'pauwi na ako' on WhatsApp" (stops for confirmation; sends only after a clear yes).
 
 ### M4 — Operator
-- [ ] Operator loop, `run_task` / `task_status` / `stop_task`, update turns, confirmation and ask-user pauses.
-- ✅ 8+ step task completes while the user keeps chatting; "stop" halts within 1 s.
+- [x] Operator loop, `run_task` / `task_status` / `stop_task`, update turns, confirmation and ask-user pauses. Tested with a scripted planner; `GeminiTextBrain` falls back from gemini-3.8-flash (often 503) to gemini-3.5-flash-lite; no full real-model task yet.
+- [ ] ✅ 8+ step task completes while the user keeps chatting; "stop" halts within 1 s.
 
 ### M5 — Look at screen
-- [ ] ScreenSnapshot + `look_at_screen` tool; privacy refusals; orb flash.
-- ✅ Correctly taps an unlabeled icon in a canvas/game app via snapshot; refuses on password fields and banking apps.
+- [x] ScreenSnapshot + `look_at_screen` tool; privacy refusals; orb flash. `tap_xy` uses pixels of the last screenshot.
+- [ ] ✅ Correctly taps an unlabeled icon in a canvas/game app via snapshot; refuses on password fields and banking apps.
 
 ### M6 — Hardening
 - [ ] `Live1InteractionsBackend` (optional) and `DuplexBackend` (experimental) behind `LiveBackend`.
 - [ ] Optional continuous screen share (1 FPS, off by default, privacy pauses).
 - [ ] Battery/thermal 30-min test; latency metrics; edge cases (rotation, keyboard over nodes, split-screen, calls, BT, network loss, revoked accessibility).
-- [ ] Release signing, R8, privacy text, ADRs.
+- [x] R8 release build (unsigned).
+- [ ] Release signing, privacy text, ADRs.
+- [x] Settings page: approval layer vs full control (hard blocks stay on in both), voice loudness, permissions and guided accessibility setup. Voice plays on the loudspeaker or a connected headset, never the earpiece.
+- [x] Wake word ("Hey Max", "Hey Maxie", "Maxie", and "Max" at the start of a sentence), off by default. Runs offline with sherpa-onnx 2.0.4 and its gigaspeech 3.3M keyword model (`assets/wake`); the words said while connecting are kept and sent. Mic foreground services can't start at boot, so the app must be opened once after a restart. **Not tested with a real voice on a phone, nor for battery use.**
+- [x] Memory (`MemoryStore`, encrypted, on device): long-term facts via `remember`/`forget`, plus the current and previous conversation. Secrets are refused, notes are framed as data and never as permission, and nothing is used while the phone is locked.
+- [x] Personality and language rules (`SystemInstruction.kt`, which supersedes the §6 text): English or Taglish unless the user explicitly asks for another language.
+- [ ] Voice and model as user settings (currently defaults in `LiveConfig`).
+- [ ] Replace deprecated `EncryptedSharedPreferences`.
 
 ---
 
