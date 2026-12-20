@@ -16,6 +16,24 @@ class TouchGestures(private val service: AccessibilityService, private val orb: 
     suspend fun doubleTap(at: Pt): Boolean = clear(listOf(at)) { send(listOf(StrokeDescription(dot(at), 0, 50), StrokeDescription(dot(at), 150, 50))) }
 
     /**
+     * One continuous finger stroke through [waypoints] (screen pixels) over [ms]: the smooth curve
+     * through them as a single stroke, so drawing apps see one unbroken line. Accessibility gestures
+     * carry no pressure or tilt, so brush width follows the app's own settings.
+     */
+    suspend fun path(waypoints: List<Pt>, ms: Long): Boolean {
+        if (waypoints.size < 2) return false
+        val clamped = waypoints.map(::clamp)
+        return clear(Strokes.curve(clamped)) {
+            val pts = Strokes.curve(clamped)
+            val path = Path().apply {
+                moveTo(pts.first().x, pts.first().y)
+                pts.drop(1).forEach { lineTo(it.x, it.y) }
+            }
+            send(listOf(StrokeDescription(path, 0, ms.coerceAtLeast(1))))
+        }
+    }
+
+    /**
      * Moves one or more fingers together, after resting [holdMs] on the start. Each stroke goes out in
      * pieces of equal time and unequal length, because a single stroke can only move at one speed.
      */

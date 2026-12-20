@@ -98,3 +98,26 @@ class StrokesTest {
 
     private fun distanceFrom(c: Pt, p: Pt): Float = hypot(p.x - c.x, p.y - c.y)
 }
+
+class StrokesCurveTest {
+    @Test fun curveKeepsEndpointsExact() {
+        val pts = listOf(Pt(0f, 0f), Pt(50f, 80f), Pt(100f, 0f))
+        val c = Strokes.curve(pts)
+        assertEquals(pts.first(), c.first())
+        assertEquals(pts.last(), c.last())
+        assertTrue(c.size > pts.size)
+    }
+
+    @Test fun curveCopiesShortPaths() {
+        val one = listOf(Pt(1f, 2f))
+        assertEquals(one, Strokes.curve(one))
+        val two = listOf(Pt(0f, 0f), Pt(10f, 10f))
+        assertEquals(two, Strokes.curve(two))
+    }
+
+    @Test fun curveStaysCollinearOnAStraightLine() {
+        val c = Strokes.curve(listOf(Pt(0f, 0f), Pt(50f, 0f), Pt(100f, 0f)))
+        assertTrue(c.all { it.y == 0f })
+        assertTrue(c.zipWithNext().all { (a, b) -> b.x >= a.x })
+    }
+}

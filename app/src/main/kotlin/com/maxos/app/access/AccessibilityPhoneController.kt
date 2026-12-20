@@ -283,6 +283,14 @@ class AccessibilityPhoneController(
         return if (ok) after("Zoomed $direction.") else ActionOutcome(false, "Android cancelled the gesture. Try again.")
     }
 
+    override suspend fun draw(points: List<Pt>, durationMs: Long): ActionOutcome {
+        if (points.size !in 2..MAX_POINTS) return ActionOutcome(false, "A drawing needs between 2 and $MAX_POINTS points.")
+        val screenPts = points.map { Pt(it.x * shotScale, it.y * shotScale) }
+        val ok = gestures.path(screenPts, durationMs.coerceIn(50, DRAW_MAX_MS))
+        DiagLog.log { "draw pts=${points.size}: ok=$ok" }
+        return if (ok) after("Drew the stroke.") else ActionOutcome(false, "Android cancelled the stroke. Try again.")
+    }
+
     override suspend fun typeText(r: TypeRequest): ActionOutcome {
         val (field, found) = textField(r.target, r.userWords)
         if (field == null) return noField(r.target, found)
@@ -538,6 +546,8 @@ class AccessibilityPhoneController(
         const val DRAG_MS = 600L
         const val REST_MS = 200L
         const val PINCH_MS = 450L
+        const val MAX_POINTS = 64
+        const val DRAW_MAX_MS = 8_000L
         const val PAGE = 0.45f
         const val SMALL = 0.2f
         const val MAX_STEPS = 12

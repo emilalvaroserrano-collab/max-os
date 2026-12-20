@@ -146,6 +146,7 @@ class AgentTools(
                 buildJsonObject {
                     put("width", s.width)
                     put("height", s.height)
+                    if (s.ocr.isNotEmpty()) put("ocr", s.ocr)
                 }
             )
         }
@@ -174,6 +175,7 @@ private class LivePhone : PhoneController {
     override suspend fun doubleTap(target: String) = c.doubleTap(target)
     override suspend fun longPress(target: String, ms: Long) = c.longPress(target, ms)
     override suspend fun pinch(target: String?, direction: String) = c.pinch(target, direction)
+    override suspend fun draw(points: List<com.maxos.app.access.Pt>, durationMs: Long) = c.draw(points, durationMs)
     override suspend fun go(action: String) = c.go(action)
     override suspend fun openApp(name: String) = c.openApp(name)
     override suspend fun waitFor(text: String?, timeoutMs: Long) = c.waitFor(text, timeoutMs)

@@ -28,7 +28,7 @@ class ToolRouterNewToolsTest {
 
     @Test fun newToolsAreDeclaredAndActuating() {
         val names = ToolDeclarations.array.map { it.jsonObject.getValue("name").jsonPrimitive.content }
-        val newOnes = listOf("press_key", "fill_form", "swipe", "drag", "double_tap", "long_press", "pinch", "scroll_until")
+        val newOnes = listOf("press_key", "fill_form", "swipe", "drag", "double_tap", "long_press", "pinch", "scroll_until", "draw_path")
         newOnes.forEach { tool ->
             assertTrue("$tool declared", tool in names)
             assertTrue("$tool actuating", tool in ToolRouter.ACTUATING)
@@ -168,5 +168,33 @@ class ToolRouterNewToolsTest {
     @Test fun scrollUntilNeedsText() = runTest {
         val r = router()
         assertEquals(ToolStatus.FAILED, r.execute(call("scroll_until", "{}")).status)
+    }
+
+    @Test fun drawPathSendsOneStroke() = runTest {
+        val r = router()
+        assertEquals(ToolStatus.DONE, r.execute(call("draw_path", """{"points":"100,200;150,250;200,200"}""")).status)
+        assertEquals(listOf("draw 3pts 1000"), phone.log)
+    }
+
+    @Test fun drawPathUsesGivenDuration() = runTest {
+        val r = router()
+        r.execute(call("draw_path", """{"points":"0,0;10,10","duration_ms":500}"""))
+        assertEquals(listOf("draw 2pts 500"), phone.log)
+    }
+
+    @Test fun drawPathRejectsMalformedPoints() = runTest {
+        val r = router()
+        assertEquals(ToolStatus.FAILED, r.execute(call("draw_path", """{"points":"100,200"}""")).status)
+        assertEquals(ToolStatus.FAILED, r.execute(call("draw_path", """{"points":"a,b;c,d"}""")).status)
+        assertEquals(ToolStatus.FAILED, r.execute(call("draw_path", "{}")).status)
+        assertTrue(phone.log.isEmpty())
+    }
+
+    @Test fun drawPathOnSecureScreenIsBlocked() = runTest {
+        val r = router()
+        phone.secure = true
+        val result = r.execute(call("draw_path", """{"points":"100,200;150,250"}"""))
+        assertEquals(ToolStatus.BLOCKED, result.status)
+        assertTrue(phone.log.isEmpty())
     }
 }

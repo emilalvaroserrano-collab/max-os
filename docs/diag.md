@@ -35,3 +35,12 @@ Driven directly via `ToolReceiver` (no model), then by voice via `--es chat` (re
 | By voice (chat) | "Open Settings, scroll down, tell me the first item"; "Open YouTube, what's on screen?" | Works; model described the YouTube feed |
 
 Release build (`assembleRelease`, R8): the dex contains no `MaxDiag` strings and a launched release build emits no `MaxDiag`/`MaxTool` lines.
+
+## Drawing + OCR smoke tests, 2026-12-20 (emulator, direct)
+
+| Action | Result |
+|---|---|
+| `draw_path` sine wave on the home screen | `draw pts=5: ok=true`, status done (one unbroken stroke) |
+| `look_at_screen` on Settings | `data.ocr` returned the on-screen text ("Security & privacy", "Location", "Accessibility", …) from the same frame that was sent as the image |
+
+Notes: accessibility gestures expose no pressure/tilt (brush width is the app's); call-audio docking (STT of the callee / TTS into the call mic) is not possible for a third-party app on stock Android; YOLO26 is not bundled — tree + screenshot VLM + OCR cover UI perception.

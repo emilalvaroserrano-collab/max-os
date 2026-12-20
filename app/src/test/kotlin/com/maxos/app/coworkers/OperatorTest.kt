@@ -7,7 +7,9 @@ import com.maxos.app.agent.ToolCall
 import com.maxos.app.agent.ToolRouter
 import com.maxos.app.agent.ToolStatus
 import com.maxos.app.agent.realGuard
+import com.maxos.app.agent.str
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -120,5 +122,22 @@ class OperatorTest {
     @Test fun stopsAtProtectedScreens() = runTest {
         phone.screen = { ScreenRead.SECURE }
         assertEquals(ToolStatus.FAILED, operator(0, done).run("x").status)
+    }
+
+    @Test fun swarmRunsTasksInParallelUpToTheCap() = runTest {
+        val op = operator(60_000, done)
+        val ids = ArrayList<String>()
+        repeat(Operator.MAX_PARALLEL) {
+            val started = async { op.run("job $it") }
+            advanceTimeBy(9_000)
+            val r = started.await()
+            assertEquals(ToolStatus.IN_PROGRESS, r.status)
+            ids += r.data!!.str("task_id")!!
+        }
+        assertEquals(listOf("t1", "t2", "t3"), ids)
+        assertTrue(op.running)
+        assertEquals(ToolStatus.BLOCKED, op.run("one too many").status)
+        assertEquals(ToolStatus.DONE, op.stop(null).status)
+        assertFalse(op.running)
     }
 }

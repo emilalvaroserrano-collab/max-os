@@ -85,6 +85,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    implementation(libs.mlkit.text.recognition)
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.view)
     // Offline wake word. Not on Maven Central: GitHub release v2.0.4, static-link-onnxruntime AAR.

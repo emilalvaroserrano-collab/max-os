@@ -79,6 +79,7 @@ class WatchSkill(
 
     private suspend fun share() {
         var last = 0
+        var lastOcr = ""
         var hidden = false
         var waited = 0L
         while (waited < MAX_MS) {
@@ -88,6 +89,10 @@ class WatchSkill(
                     val now = s.jpeg.contentHashCode()
                     if (now != last) send(s.jpeg)
                     last = now
+                    if (s.ocr.isNotEmpty() && s.ocr != lastOcr) {
+                        lastOcr = s.ocr
+                        tell("On-screen text now: ${s.ocr.take(300)}")
+                    }
                 }
 
                 is Shot.Refused -> {

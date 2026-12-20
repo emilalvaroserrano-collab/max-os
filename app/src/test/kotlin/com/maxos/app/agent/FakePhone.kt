@@ -64,6 +64,7 @@ class FakePhone : PhoneController {
     override suspend fun doubleTap(target: String) = act("double $target")
     override suspend fun longPress(target: String, ms: Long) = act("long $target $ms")
     override suspend fun pinch(target: String?, direction: String) = act("pinch $direction")
+    override suspend fun draw(points: List<com.maxos.app.access.Pt>, durationMs: Long) = act("draw ${points.size}pts $durationMs")
     override suspend fun go(action: String) = act("go $action")
     override suspend fun openApp(name: String) = act("open $name")
     override suspend fun waitFor(text: String?, timeoutMs: Long) = screen()

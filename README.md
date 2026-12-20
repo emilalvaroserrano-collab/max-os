@@ -18,6 +18,8 @@ Needs JDK 21 and Android SDK platform 37.2.
 3. Turn on Max OS under Accessibility so it can read and tap the screen.
 4. Tap the orb and talk.
 
+Max can also draw continuous strokes (`draw_path`) in canvas apps, read on-screen text with on-device OCR (snapshots and screen share), and run up to three background tasks in parallel.
+
 Optional: under Settings › Phone control, **Power input** lets Max tap, swipe, drag and type
 through Shizuku (a helper you install and start yourself) in apps that ignore accessibility
 actions. It is off by default and never used on banking/wallet/health screens or Max's own screen.

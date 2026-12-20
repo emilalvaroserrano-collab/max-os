@@ -1,5 +1,6 @@
 package com.maxos.app.agent
 
+import com.maxos.app.access.Pt
 import com.maxos.app.access.SensitiveApps
 import com.maxos.app.core.DiagLog
 import com.maxos.app.coworkers.FieldKind
@@ -210,11 +211,22 @@ class ToolRouter(
         if (call.name == "fill_form") return fillForm(a)
         val info = when (call.name) {
             "tap_xy" -> phone.inspectAt(a.int("x") ?: return missing("x"), a.int("y") ?: return missing("y"))
+
             "tap" -> phone.inspect(a.str("target") ?: return missing("target"))
+
             "double_tap", "long_press" -> phone.inspect(a.str("target") ?: return missing("target"))
+
             "swipe", "drag" -> strokeInfo(a.str("from") ?: return missing("from"), a.str("to") ?: return missing("to"))
+
+            "draw_path" -> {
+                val first = parsePoints(a.str("points").orEmpty())?.firstOrNull() ?: return missing("points")
+                phone.inspectAt(first.x.toInt(), first.y.toInt())
+            }
+
             "type_text" -> phone.inspectField(a.str("target"), broker.recentWords())
+
             "scroll", "pinch" -> phone.inspect(a.str("target"))
+
             else -> phone.inspect(null)
         }
         val text = a.str("text")
@@ -240,6 +252,12 @@ class ToolRouter(
             Verdict.Allow -> act(call.name, a.toStringMap(), secretOk)
         }
     }
+
+    /** "x,y;x,y" in last-screenshot pixels, or null when malformed. */
+    private fun parsePoints(raw: String): List<Pt>? = raw.split(';').mapNotNull { part ->
+        val xy = part.split(',').map { it.trim().toIntOrNull() }
+        if (xy.size == 2 && xy.all { it != null }) Pt(xy[0]!!.toFloat(), xy[1]!!.toFloat()) else null
+    }.takeIf { it.size > 1 && it.size == raw.split(';').size }
 
     /** A stroke counts as touching both of its ends. */
     private suspend fun strokeInfo(from: String, to: String): TargetInfo? {
@@ -447,6 +465,12 @@ class ToolRouter(
 
             "pinch" -> phone.pinch(a["target"]?.takeIf { it.isNotBlank() }, a["direction"] ?: return missing("direction"))
 
+            "draw_path" -> {
+                val pts = parsePoints(a["points"] ?: return missing("points"))
+                    ?: return ToolResult.failed("Points must look like x,y;x,y in last-screenshot pixels.")
+                phone.draw(pts, (a["duration_ms"]?.toLongOrNull() ?: 1_000).coerceIn(50, 8_000))
+            }
+
             "go" -> phone.go(a["action"] ?: return missing("action"))
 
             "open_app" -> phone.openApp(a["name"] ?: return missing("name"))
@@ -469,6 +493,7 @@ class ToolRouter(
         "type_text" -> if (ctx.targetPassword) v.message else "Send \"${call.args.str("text").orEmpty().take(120)}\"?"
         "press_key" -> v.message + " Press enter?"
         "swipe", "drag" -> "Move across \"${ctx.label.take(60)}\"? ${v.message}"
+        "draw_path" -> "Draw a stroke here? ${v.message}"
         else -> "Tap \"${ctx.label.ifBlank { call.args.str("target").orEmpty() }.take(60)}\"? ${v.message}"
     }
 
@@ -500,6 +525,7 @@ class ToolRouter(
             "double_tap",
             "long_press",
             "pinch",
+            "draw_path",
             "go",
             "open_app"
         )

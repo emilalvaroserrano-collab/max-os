@@ -23,7 +23,7 @@ class SafetyRulesTest {
     }
 
     @Test fun maxOsOwnScreenBlockedForEveryTool() {
-        val tools = listOf("tap", "tap_xy", "type_text", "press_key", "fill_form", "scroll", "scroll_until", "swipe", "drag", "double_tap", "long_press", "pinch")
+        val tools = listOf("tap", "tap_xy", "type_text", "press_key", "fill_form", "scroll", "scroll_until", "swipe", "drag", "double_tap", "long_press", "pinch", "draw_path")
         tools.forEach { tool ->
             blocked("max-os-settings", ActionContext(tool, "com.maxos.app", "Anything"))
             blocked("max-os-settings", ActionContext(tool, "com.maxos.app.staging", "Anything"))
@@ -33,7 +33,7 @@ class SafetyRulesTest {
     }
 
     @Test fun privateAppBlockedOnSecureScreens() {
-        val tools = listOf("tap", "type_text", "press_key", "fill_form", "scroll", "scroll_until", "swipe", "drag", "double_tap", "long_press", "pinch")
+        val tools = listOf("tap", "type_text", "press_key", "fill_form", "scroll", "scroll_until", "swipe", "drag", "double_tap", "long_press", "pinch", "draw_path")
         tools.forEach { blocked("private-app", ActionContext(it, "com.example", secureScreen = true)) }
         assertEquals(Verdict.Allow, guard.check(ActionContext("tap", "com.example", secureScreen = false)))
     }

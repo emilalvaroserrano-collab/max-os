@@ -1,5 +1,6 @@
 package com.maxos.app.agent
 
+import com.maxos.app.access.Pt
 import com.maxos.app.coworkers.FieldKind
 import com.maxos.app.coworkers.ScreenRead
 
@@ -65,6 +66,9 @@ interface PhoneController {
     suspend fun doubleTap(target: String): ActionOutcome
     suspend fun longPress(target: String, ms: Long): ActionOutcome
     suspend fun pinch(target: String?, direction: String): ActionOutcome
+
+    /** One continuous stroke through [points] (last-screenshot pixels) in [durationMs], for drawing/canvas apps. */
+    suspend fun draw(points: List<Pt>, durationMs: Long): ActionOutcome
     suspend fun go(action: String): ActionOutcome
     suspend fun openApp(name: String): ActionOutcome
     suspend fun waitFor(text: String?, timeoutMs: Long): ScreenRead

@@ -28,6 +28,36 @@ object Strokes {
     /** End points of the equal-time pieces a stroke is sent in; starts with [from] and ends exactly at [to]. */
     fun points(from: Pt, to: Pt): List<Pt> = List(SEGMENTS + 1) { i -> if (i == SEGMENTS) to else at(from, to, i / SEGMENTS.toFloat()) }
 
+    /**
+     * A smooth path through [waypoints] for drawing: each span is filled with midpoint-quadratic
+     * samples so corners round off like a hand-drawn curve instead of cutting them. The first and
+     * last points are the waypoints themselves, exactly.
+     */
+    fun curve(waypoints: List<Pt>): List<Pt> {
+        if (waypoints.size < 2) return waypoints
+        val out = ArrayList<Pt>(waypoints.size * 4)
+        out += waypoints.first()
+        var start = waypoints.first()
+        for (i in 1 until waypoints.lastIndex) {
+            val p1 = waypoints[i]
+            val p2 = waypoints[i + 1]
+            val end = Pt((p1.x + p2.x) / 2, (p1.y + p2.y) / 2)
+            for (s in 1..SAMPLES) {
+                val t = s / SAMPLES.toFloat()
+                val u = 1 - t
+                out += Pt(
+                    u * u * start.x + 2 * u * t * p1.x + t * t * end.x,
+                    u * u * start.y + 2 * u * t * p1.y + t * t * end.y
+                )
+            }
+            start = end
+        }
+        out += waypoints.last()
+        return out
+    }
+
+    private const val SAMPLES = 8
+
     /** Where to put a finger to scroll: inside the container, clear of the edges where system gestures start. */
     fun scroll(direction: String, box: Box, screen: Box, density: Float, share: Float): Pair<Pt, Pt>? {
         val v = 64 * density

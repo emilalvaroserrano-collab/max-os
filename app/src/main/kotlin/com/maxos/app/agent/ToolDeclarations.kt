@@ -20,6 +20,7 @@ object ToolDeclarations {
  {"name":"double_tap","description":"Double-tap an element or \"x,y\".","parameters":{"type":"OBJECT","properties":{"target":{"type":"STRING"}},"required":["target"]}},
  {"name":"long_press","description":"Press and hold an element or \"x,y\".","parameters":{"type":"OBJECT","properties":{"target":{"type":"STRING"},"ms":{"type":"INTEGER"}},"required":["target"]}},
  {"name":"pinch","description":"Zoom with two fingers, e.g. a map or photo.","parameters":{"type":"OBJECT","properties":{"direction":{"type":"STRING","enum":["in","out"],"description":"in makes things bigger"},"target":{"type":"STRING"}},"required":["direction"]}},
+ {"name":"draw_path","description":"Draw one continuous stroke through points like x,y;x,y;x,y in pixels of the last look_at_screen image, for drawing/canvas apps. Brush size comes from the app.","parameters":{"type":"OBJECT","properties":{"points":{"type":"STRING"},"duration_ms":{"type":"INTEGER"}},"required":["points"]}},
  {"name":"go","description":"System navigation.","parameters":{"type":"OBJECT","properties":{"action":{"type":"STRING","enum":["back","home","recents","notifications","quick_settings"]}},"required":["action"]}},
  {"name":"open_app","description":"Open an installed app by name.","parameters":{"type":"OBJECT","properties":{"name":{"type":"STRING"}},"required":["name"]}},
  {"name":"wait_for","description":"Wait for the screen to settle or for text to appear, then return the screen.","parameters":{"type":"OBJECT","properties":{"text":{"type":"STRING"},"timeout_ms":{"type":"INTEGER"}}}},
