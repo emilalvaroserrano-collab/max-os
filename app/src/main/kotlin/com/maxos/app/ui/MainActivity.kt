@@ -88,6 +88,8 @@ class MainActivity : ComponentActivity() {
         // The volume buttons follow whatever is audible: the call-style session, or voice samples.
         LaunchedEffect(state.active) { volumeControlStream = if (state.active) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC }
         var controlMode by remember { mutableStateOf(settings.controlMode) }
+        var powerInputOn by remember { mutableStateOf(settings.powerInput) }
+        var diagLowThinking by remember { mutableStateOf(settings.diagLowThinking) }
         val memory = remember { MemoryStore.open(this) }
         var wakeWordOn by remember { mutableStateOf(settings.wakeWord) }
         val setWakeWord = { on: Boolean ->
@@ -157,7 +159,17 @@ class MainActivity : ComponentActivity() {
                 onOpenAppSettings = ::openAppInfo,
                 onOpenAccessibilitySettings = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                 onOpenUsage = { page = Page.USAGE },
-                onBack = { page = Page.HOME }
+                onBack = { page = Page.HOME },
+                powerInputOn = powerInputOn,
+                onPowerInputChange = { on ->
+                    settings.powerInput = on
+                    powerInputOn = on
+                },
+                diagLowThinkingOn = diagLowThinking,
+                onDiagLowThinkingChange = { on ->
+                    settings.diagLowThinking = on
+                    diagLowThinking = on
+                }
             )
         }
 

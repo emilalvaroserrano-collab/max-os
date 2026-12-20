@@ -56,6 +56,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
 
     // Compressed native libraries keep the sideloaded APK small.
@@ -82,6 +83,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.view)
     // Offline wake word. Not on Maven Central: GitHub release v2.0.4, static-link-onnxruntime AAR.

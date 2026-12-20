@@ -6,6 +6,8 @@ data class UiNode(
     val className: String = "",
     val text: String? = null,
     val desc: String? = null,
+    /** Placeholder or label the app gives an input field. */
+    val hint: String? = null,
     val viewId: String? = null,
     val left: Int = 0,
     val top: Int = 0,
@@ -17,6 +19,7 @@ data class UiNode(
     val focused: Boolean = false,
     val password: Boolean = false,
     val scrollable: Boolean = false,
+    val checkable: Boolean = false,
     val checked: Boolean = false,
     val visible: Boolean = true,
     val children: List<UiNode> = emptyList(),

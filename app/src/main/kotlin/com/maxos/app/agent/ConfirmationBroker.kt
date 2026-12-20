@@ -56,6 +56,13 @@ class ConfirmationBroker(
         return transcripts.any { now - it.first <= windowMs && it.second.replace(" ", "").contains(t.replace(" ", "")) }
     }
 
+    /** What the user said in the last half minute. */
+    @Synchronized
+    fun recentWords(): String {
+        val now = clock()
+        return transcripts.filter { now - it.first <= 30_000 }.joinToString(" ") { it.second }
+    }
+
     /** True if the user asked to have something remembered in the last two minutes. */
     @Synchronized
     fun userAskedToRemember(): Boolean {

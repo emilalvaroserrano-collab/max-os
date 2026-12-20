@@ -1,14 +1,17 @@
 package com.maxos.app.access
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.InputMethod
 import android.content.Intent
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.annotation.RequiresApi
 import com.maxos.app.coworkers.SettleWatcher
 import com.maxos.app.overlay.OrbOverlay
 import com.maxos.app.skills.Gesture
 import com.maxos.app.skills.TeachRecorder
+import com.maxos.app.storage.AgentSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -27,11 +30,21 @@ class MaxOsAccessibilityService : AccessibilityService() {
         private set
 
     override fun onServiceConnected() {
-        controller = AccessibilityPhoneController(this, settle)
+        controller = AccessibilityPhoneController(this, settle, { overlay }, ::powerInput)
         snapshot = ScreenSnapshot(this, controller)
         overlay = OrbOverlay(this).also { it.show() }
         _instance.value = this
     }
+
+    /** Power input, if the user switched it on and Shizuku is running. */
+    private fun powerInput(): PowerInput? {
+        if (!AgentSettings(this).powerInput) return null
+        ShizukuPower.connect(this)
+        return ShizukuPower.takeIf { it.connected }
+    }
+
+    @RequiresApi(33)
+    override fun onCreateInputMethod(): InputMethod = MaxInputMethod(this)
 
     fun flashOrb() {
         overlay?.flash()

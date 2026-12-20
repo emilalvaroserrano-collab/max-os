@@ -73,6 +73,10 @@ fun SettingsScreen(
     onOpenAccessibilitySettings: () -> Unit,
     onOpenUsage: () -> Unit,
     onBack: () -> Unit,
+    powerInputOn: Boolean,
+    onPowerInputChange: (Boolean) -> Unit,
+    diagLowThinkingOn: Boolean,
+    onDiagLowThinkingChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var confirmAutonomous by remember { mutableStateOf(false) }
@@ -154,6 +158,11 @@ fun SettingsScreen(
 
         Section("Phone control") {
             Text(if (phoneControlOn) "On" else "Off", style = MaterialTheme.typography.titleMedium, color = if (phoneControlOn) MaxColors.ember else MaxColors.text)
+            SwitchRow("Power input", powerInputOn, onPowerInputChange)
+            Note(
+                "For apps that ignore accessibility actions, Max can tap, swipe and type through a helper " +
+                    "the user installs and starts (Shizuku). Off by default."
+            )
             if (phoneControlOn) {
                 Note("Max can read the screen and tap, type and scroll while you talk.")
                 OutlinedButton(onClick = onOpenAccessibilitySettings) { Text("Open Accessibility settings") }
@@ -194,7 +203,13 @@ fun SettingsScreen(
             LinkRow("Usage", "", onOpenUsage)
         }
 
-        if (BuildConfig.DIAG) Section("Diagnostics") { LinkRow("What Max did last", "", onOpenDiagnostics) }
+        if (BuildConfig.DIAG) {
+            Section("Diagnostics") {
+                LinkRow("What Max did last", "", onOpenDiagnostics)
+                SwitchRow("LOW thinking", diagLowThinkingOn, onDiagLowThinkingChange)
+                Note("Debug builds only: try the live model with LOW thinking instead of minimal.")
+            }
+        }
 
         Section("About") { LinkRow("About Max OS", "", onOpenAbout) }
     }
@@ -288,7 +303,34 @@ private fun GuideStep(number: Int, text: String, button: String? = null, onClick
 @Composable
 private fun SettingsPreview() = MaxTheme {
     SettingsScreen(
-        ScrollState(0), Voice.SAPPHIRE, false, {}, ThinkingStyle.QUICK, {}, true, {}, {}, {}, ControlMode.APPROVAL, {}, true, {}, 3, 1.5f, {},
-        true, true, true, {}, {}, {}, {}, {}
+        scroll = ScrollState(0),
+        voice = Voice.SAPPHIRE,
+        sessionActive = false,
+        onVoiceChange = {},
+        thinkingStyle = ThinkingStyle.QUICK,
+        onThinkingStyleChange = {},
+        hasKey = true,
+        onOpenNotes = {},
+        onOpenAbout = {},
+        onOpenDiagnostics = {},
+        controlMode = ControlMode.APPROVAL,
+        onControlModeChange = {},
+        wakeWordOn = true,
+        onWakeWordChange = {},
+        noteCount = 3,
+        voiceGain = 1.5f,
+        onVoiceGainChange = {},
+        hasMic = true,
+        hasNotifications = true,
+        phoneControlOn = true,
+        onRequestPermissions = {},
+        onOpenAppSettings = {},
+        onOpenAccessibilitySettings = {},
+        onOpenUsage = {},
+        onBack = {},
+        powerInputOn = false,
+        onPowerInputChange = {},
+        diagLowThinkingOn = false,
+        onDiagLowThinkingChange = {}
     )
 }

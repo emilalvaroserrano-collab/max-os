@@ -1,6 +1,7 @@
 package com.maxos.app.live
 
 import com.maxos.app.agent.ToolDeclarations
+import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -11,7 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Frames here follow the published API reference; replace with docs/wire captures when available. */
+/** Frames here follow the published API reference; [capturedFramesParse] checks the real ones in docs/wire/. */
 class WireCodecTest {
     @Test fun setupCarriesHandleOnlyWhenPresent() {
         val c = LiveConfig(systemInstruction = "hi", functionDeclarations = ToolDeclarations.array)
@@ -59,5 +60,33 @@ class WireCodecTest {
             ).events.single() as LiveEvent.UsageUpdate
             ).usage
         assertEquals(listOf(10L, 7L, 5L, 3L), listOf(u.audioInTokens, u.audioOutTokens, u.textInTokens, u.textOutTokens))
+    }
+
+    @Test fun capturedFramesParse() {
+        fun capture(name: String): String {
+            val f = listOf(File("../docs/wire/$name"), File("docs/wire/$name")).firstOrNull { it.exists() }
+            assertTrue("missing capture $name", f != null)
+            // Captured audio is replaced with a placeholder; put valid base64 back.
+            return f!!.readText().replace(Regex("\"<base64[^\"]*\""), "\"AQI=\"")
+        }
+
+        val setup = capture("setup.json")
+        assertEquals(listOf("get_weather"), WireCodec.toolNames(setup))
+        assertTrue(WireCodec.describeSetup(setup), "gemini-live-1" in WireCodec.describeSetup(setup))
+
+        val call = (WireCodec.parse(capture("toolCall.json")).events.single() as LiveEvent.ToolCalls).calls.single()
+        assertEquals("get_weather", call.name)
+        assertEquals("Manila", call.args["city"]?.jsonPrimitive?.content)
+        assertTrue(call.id.isNotEmpty())
+        assertTrue(call.id in capture("toolResponse.json"))
+
+        assertTrue(WireCodec.parse(capture("setupComplete.json")).setupComplete)
+        assertArrayEquals(byteArrayOf(1, 2), (WireCodec.parse(capture("serverContent.json")).events.single() as LiveEvent.AudioChunk).pcm)
+        assertEquals(
+            listOf(LiveEvent.TurnComplete),
+            WireCodec.parse(capture("serverContent-turnComplete.json")).events.filterIsInstance<LiveEvent.TurnComplete>()
+        )
+        val audio = Json.parseToJsonElement(capture("realtimeInput.json")).jsonObject["realtimeInput"]!!.jsonObject["audio"]!!.jsonObject
+        assertEquals("audio/pcm;rate=16000", audio["mimeType"]?.jsonPrimitive?.content)
     }
 }

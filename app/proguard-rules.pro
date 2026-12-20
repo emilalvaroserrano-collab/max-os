@@ -3,3 +3,6 @@
 
 # Looked up by name from native code.
 -keep class com.k2fsa.sherpa.onnx.** { *; }
+
+# Started by name in Shizuku's process.
+-keep class com.maxos.app.access.PowerService { public <init>(...); }

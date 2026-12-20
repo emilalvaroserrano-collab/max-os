@@ -26,7 +26,7 @@ class ScreenFormatterTest {
 
     @Test fun dropsInvisibleNoiseAndLongText() {
         val r = ScreenFormatter.format(
-            node(null, node("ghost") { copy(visible = false) }, node("12:00") { copy(viewId = "android:id/status_bar") }, node("x".repeat(200)))
+            node(null, node("ghost") { copy(visible = false) }, node("12:00") { copy(packageName = "com.android.systemui", viewId = "android:id/status_bar") }, node("x".repeat(200)))
         )
         assertFalse(r.text.contains("ghost") || r.text.contains("12:00"))
         assertEquals(60, r.index.getValue("n1").label.length.coerceAtMost(60))

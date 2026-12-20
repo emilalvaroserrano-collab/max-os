@@ -2,6 +2,7 @@ package com.maxos.app.agent
 
 import com.maxos.app.access.SensitiveApps
 import com.maxos.app.core.DiagLog
+import com.maxos.app.coworkers.FieldKind
 import com.maxos.app.coworkers.ScreenRead
 import com.maxos.app.skills.NeedsAccess
 import com.maxos.app.skills.Skill
@@ -19,7 +20,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -27,6 +31,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /**
  * Executes model tool calls (§4). Actuating tools are single-flight; every call has a hard timeout
@@ -46,7 +51,8 @@ class ToolRouter(
     private val approvalRequired: () -> Boolean = { true },
     private val memory: MemoryStore? = null,
     skills: List<Skill> = emptyList(),
-    private val timeoutMs: Long = 15_000
+    private val timeoutMs: Long = 15_000,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 }
 ) {
     private val actuation = Mutex()
     private val skillFor = skills.flatMap { s -> s.tools.map { it to s } }.toMap()
@@ -65,7 +71,7 @@ class ToolRouter(
         } finally {
             inFlight.remove(call.id)
         }
-        ledger.record(call.name, result.status.wire, call.args.mapValues { (_, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull ?: v.toString() })
+        ledger.record(call.name, result.status.wire, ledgerArgs(call))
         return result
     }
 
@@ -101,8 +107,15 @@ class ToolRouter(
             ToolResult.failed("That took too long.")
         }
         DiagLog.log { "op ${call.name} ${call.sizes()} ${r.diag(name)}" }
-        ledger.record("op:$name", r.status.wire, args.toStringMap())
+        ledger.record("op:$name", r.status.wire, ledgerArgs(call))
         return r
+    }
+
+    /** For a form: each field's name with its value, of which [Ledger] keeps only the length. */
+    private fun ledgerArgs(call: ToolCall): Map<String, String> = if (call.name == "fill_form") {
+        formFields(call.args).toMap()
+    } else {
+        call.args.mapValues { (_, v) -> (v as? JsonPrimitive)?.contentOrNull ?: v.toString() }
     }
 
     /** Suspends until a held action was run, declined, or expired. */
@@ -194,33 +207,132 @@ class ToolRouter(
         val a = call.args
         // Also stops the agent from pressing its own Approve button.
         if (broker.hasPending()) return ToolResult.blocked("Waiting for the user to confirm the last question.")
+        if (call.name == "fill_form") return fillForm(a)
         val info = when (call.name) {
             "tap_xy" -> phone.inspectAt(a.int("x") ?: return missing("x"), a.int("y") ?: return missing("y"))
             "tap" -> phone.inspect(a.str("target") ?: return missing("target"))
-            "type_text", "scroll" -> phone.inspect(a.str("target"))
+            "double_tap", "long_press" -> phone.inspect(a.str("target") ?: return missing("target"))
+            "swipe", "drag" -> strokeInfo(a.str("from") ?: return missing("from"), a.str("to") ?: return missing("to"))
+            "type_text" -> phone.inspectField(a.str("target"), broker.recentWords())
+            "scroll", "pinch" -> phone.inspect(a.str("target"))
             else -> phone.inspect(null)
         }
         val text = a.str("text")
         val ctx = ActionContext(
             tool = call.name,
             packageName = info?.packageName,
-            label = if (call.name == "tap") info?.label ?: a.str("target").orEmpty() else info?.label.orEmpty(),
-            submit = a.bool("submit") ?: false,
+            label = if (call.name in PRESSES) info?.label ?: a.str("target").orEmpty() else info?.label.orEmpty(),
+            submit = a.bool("submit") ?: (call.name == "press_key" && a.str("key") == "enter"),
             targetPassword = info?.password ?: false,
             secureScreen = info?.secureScreen ?: false,
             textFromUser = text == null || broker.userSaid(text)
         )
+        val secretOk = ctx.targetPassword
         return when (val v = guard.check(ctx)) {
             is Verdict.Block -> ToolResult.blocked(v.message)
 
             is Verdict.Hold -> {
-                if (!approvalRequired()) return act(call.name, a.toStringMap())
+                if (!approvalRequired()) return act(call.name, a.toStringMap(), secretOk)
                 val q = question(call, ctx, v)
                 hold(HeldAction(call.name, a.toStringMap(), q, v.approveTap, info?.label.orEmpty(), info?.packageName))
             }
 
-            Verdict.Allow -> act(call.name, a.toStringMap())
+            Verdict.Allow -> act(call.name, a.toStringMap(), secretOk)
         }
+    }
+
+    /** A stroke counts as touching both of its ends. */
+    private suspend fun strokeInfo(from: String, to: String): TargetInfo? {
+        val a = phone.inspect(from) ?: return null
+        val b = phone.inspect(to) ?: return a
+        return a.copy(label = "${a.label} ${b.label}".trim(), secureScreen = a.secureScreen || b.secureScreen)
+    }
+
+    private fun formFields(a: JsonObject): List<Pair<String, String>> = (a["fields"] as? JsonArray).orEmpty().mapNotNull { e ->
+        val o = e as? JsonObject ?: return@mapNotNull null
+        (o.str("field") ?: return@mapNotNull null) to ((o["value"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null)
+    }
+
+    /** Fills field by field, each through the guard. Submitting is a separate, held press of the button. */
+    private suspend fun fillForm(a: JsonObject): ToolResult {
+        val fields = formFields(a).ifEmpty { return missing("fields") }
+        val started = clock()
+        val reasons = LinkedHashMap<String, String?>()
+        val words = broker.recentWords()
+        // A date picker stays open for the user, so it goes last.
+        val (pickers, others) = fields.map { it to (phone.inspectField(it.first, words, anyControl = true)?.kind == FieldKind.PICKER) }.partition { it.second }
+        for ((name, value) in (others + pickers).map { it.first }) {
+            reasons[name] = if (clock() - started > FORM_MS) "Not reached yet; call fill_form again with the rest." else fillOne(name, value)
+        }
+        val failed = reasons.filterValues { it != null }
+        val data = buildJsonObject {
+            putJsonArray("fields") {
+                reasons.forEach { (name, why) ->
+                    addJsonObject {
+                        put("field", name)
+                        put("ok", why == null)
+                        why?.let { put("reason", it) }
+                    }
+                }
+            }
+        }
+        if (failed.isNotEmpty()) {
+            return ToolResult(
+                ToolStatus.FAILED,
+                "Filled ${reasons.size - failed.size} of ${reasons.size} fields. Not filled: " + failed.entries.joinToString("; ") { (n, why) -> "\"$n\": $why" } + " Nothing was submitted.",
+                data,
+                screen()
+            )
+        }
+        if (a.bool("submit") != true) return ToolResult.done("Filled ${reasons.size} of ${reasons.size} fields. Not submitted.", data, screen())
+        return submitForm(data)
+    }
+
+    private suspend fun screen() = phone.readScreen(false).takeUnless { it.secure }?.text
+
+    /** Null when filled, otherwise why not. */
+    private suspend fun fillOne(name: String, value: String): String? {
+        var info = phone.inspectField(name, "", anyControl = true)
+        formVerdict(name, value, info).let { if (it is Verdict.Block) return it.message }
+        if (info?.id == null) {
+            if (!phone.scrollUntil(name, "down", 2).ok) return "Not on the screen."
+            info = phone.inspectField(name, "", anyControl = true)
+        }
+        return when (val v = formVerdict(name, value, info)) {
+            is Verdict.Block -> v.message
+            is Verdict.Hold if approvalRequired() -> "The user has to agree first. Do this one on its own with ${if (info?.kind == FieldKind.TEXT) "type_text" else "tap"}."
+            else -> phone.fillField(info?.id ?: name, value, info.secret(name)).let { o -> if (o.ok) null else o.summary }
+        }
+    }
+
+    private fun TargetInfo?.secret(name: String) = this?.password == true || SensitiveFields.matches(name)
+
+    private fun formVerdict(name: String, value: String, info: TargetInfo?): Verdict {
+        val typing = info?.kind == null || info.kind == FieldKind.TEXT
+        return guard.check(
+            ActionContext(
+                tool = if (typing) "type_text" else "tap",
+                packageName = info?.packageName,
+                label = if (typing) name else "$name ${info?.label.orEmpty()} $value",
+                targetPassword = info.secret(name),
+                secureScreen = info?.secureScreen ?: false,
+                textFromUser = broker.userSaid(value)
+            )
+        )
+    }
+
+    private suspend fun submitForm(data: JsonObject): ToolResult {
+        val b = phone.findSubmit() ?: return ToolResult(ToolStatus.FAILED, "All fields are filled, but no submit button is visible. Scroll to it and tap it.", data, screen())
+        val id = b.id ?: b.label
+        // The rules for pressing a button, then the one for sending a form.
+        val verdicts = listOf("tap", "fill_form").map { guard.check(ActionContext(it, b.packageName, b.label, submit = true, secureScreen = b.secureScreen)) }
+        verdicts.firstNotNullOfOrNull { it as? Verdict.Block }?.let { return ToolResult(ToolStatus.BLOCKED, it.message, data) }
+        val hold = verdicts.firstNotNullOfOrNull { it as? Verdict.Hold }
+        if (hold != null && approvalRequired()) {
+            val r = hold(HeldAction("tap", mapOf("target" to id), "Everything is filled in. Press \"${b.label}\"? ${hold.message}", hold.approveTap, b.label, b.packageName))
+            return r.copy(data = JsonObject(r.data.orEmpty() + data))
+        }
+        return act("tap", mapOf("target" to id)).let { if (it.status == ToolStatus.DONE) it.copy(summary = "Filled the form and pressed \"${b.label}\".", data = data) else it }
     }
 
     /** Same rules as [checkThenAct], for work that doesn't go through the screen. */
@@ -279,7 +391,7 @@ class ToolRouter(
                     if (skillRun != null) {
                         skillRun()
                     } else if (unchanged(r.action)) {
-                        act(r.action.tool, r.action.args)
+                        act(r.action.tool, r.action.args, secretOk = true, approved = true)
                     } else {
                         ToolResult.failed("The screen changed since the user was asked, so nothing was done. Read the screen and ask again.")
                     }
@@ -293,34 +405,75 @@ class ToolRouter(
     private suspend fun unchanged(h: HeldAction): Boolean {
         val info = when (h.tool) {
             "tap_xy" -> phone.inspectAt(h.args["x"]?.toIntOrNull() ?: 0, h.args["y"]?.toIntOrNull() ?: 0)
+            "swipe", "drag" -> strokeInfo(h.args["from"].orEmpty(), h.args["to"].orEmpty())
+            "type_text" -> phone.inspectField(h.args["target"], broker.recentWords())
             else -> phone.inspect(h.args["target"])
         }
         return info?.label.orEmpty() == h.label && info?.packageName == h.packageName
     }
 
     /** Runs an already-approved action. */
-    private suspend fun act(tool: String, a: Map<String, String>): ToolResult {
+    private suspend fun act(tool: String, a: Map<String, String>, secretOk: Boolean = false, approved: Boolean = false): ToolResult {
         val o = when (tool) {
             "tap" -> phone.tap(a["target"] ?: return missing("target"), a["long"].toBoolean())
+
             "tap_xy" -> phone.tapXy(a["x"]?.toIntOrNull() ?: return missing("x"), a["y"]?.toIntOrNull() ?: return missing("y"))
-            "type_text" -> phone.typeText(a["text"] ?: return missing("text"), a["target"], a["clear_first"].toBoolean(), a["submit"].toBoolean())
-            "scroll" -> phone.scroll(a["direction"] ?: return missing("direction"), a["target"])
+
+            "type_text" -> phone.typeText(
+                TypeRequest(
+                    text = a["text"] ?: return missing("text"),
+                    target = a["target"]?.takeIf { it.isNotBlank() },
+                    clearFirst = a["clear_first"].toBoolean(),
+                    submit = a["submit"].toBoolean(),
+                    secretOk = secretOk,
+                    userWords = broker.recentWords(),
+                    mayPress = { label, pkg -> mayPress(label, pkg, approved) }
+                )
+            )
+
+            "press_key" -> phone.pressKey(a["key"] ?: return missing("key"))
+
+            "scroll" -> phone.scroll(a["direction"] ?: return missing("direction"), a["target"]?.takeIf { it.isNotBlank() }, a["amount"] ?: "page")
+
+            "scroll_until" -> phone.scrollUntil(a["text"] ?: return missing("text"), a["direction"] ?: "down", (a["max"]?.toIntOrNull() ?: 10).coerceIn(1, 10))
+
+            "swipe" -> phone.swipe(a["from"] ?: return missing("from"), a["to"] ?: return missing("to"), (a["duration_ms"]?.toLongOrNull() ?: 400).coerceIn(250, 2_000))
+
+            "drag" -> phone.drag(a["from"] ?: return missing("from"), a["to"] ?: return missing("to"), (a["hold_ms"]?.toLongOrNull() ?: 500).coerceIn(300, 2_000))
+
+            "double_tap" -> phone.doubleTap(a["target"] ?: return missing("target"))
+
+            "long_press" -> phone.longPress(a["target"] ?: return missing("target"), (a["ms"]?.toLongOrNull() ?: 700).coerceIn(500, 5_000))
+
+            "pinch" -> phone.pinch(a["target"]?.takeIf { it.isNotBlank() }, a["direction"] ?: return missing("direction"))
+
             "go" -> phone.go(a["action"] ?: return missing("action"))
+
             "open_app" -> phone.openApp(a["name"] ?: return missing("name"))
+
             else -> return ToolResult.failed("Unknown action $tool.")
         }
         if (o.ok) return ToolResult.done(o.summary, screenAfter = o.screenAfter)
         val data = if (o.candidates.isEmpty()) null else buildJsonObject { put("candidates", o.candidates.joinToString("; ")) }
-        return ToolResult.failed(o.summary, data)
+        return ToolResult(ToolStatus.FAILED, o.summary, data, o.screenAfter)
+    }
+
+    /** Pressing Send after typing follows the rules for tapping Send. [approved]: the user has agreed to this very submit. */
+    private fun mayPress(label: String, pkg: String?, approved: Boolean): Boolean = when (guard.check(ActionContext("tap", pkg, label))) {
+        Verdict.Allow -> true
+        is Verdict.Hold -> approved || !approvalRequired()
+        is Verdict.Block -> false
     }
 
     private fun question(call: ToolCall, ctx: ActionContext, v: Verdict.Hold): String = when (call.name) {
         "type_text" -> if (ctx.targetPassword) v.message else "Send \"${call.args.str("text").orEmpty().take(120)}\"?"
+        "press_key" -> v.message + " Press enter?"
+        "swipe", "drag" -> "Move across \"${ctx.label.take(60)}\"? ${v.message}"
         else -> "Tap \"${ctx.label.ifBlank { call.args.str("target").orEmpty() }.take(60)}\"? ${v.message}"
     }
 
     private fun screenResult(r: ScreenRead): ToolResult = if (r.secure) {
-        ToolResult.done("This screen is protected; I can't see it.", buildJsonObject { put("secure", true) })
+        ToolResult.done("This screen is protected or asks for a permission, so it can't be read. The user has to do this part.", buildJsonObject { put("secure", true) })
     } else {
         ToolResult.done("Screen read.", screenAfter = r.text)
     }
@@ -330,7 +483,26 @@ class ToolRouter(
 
     companion object {
         private const val CONFIRM_WAIT_MS = 31_000L
-        val ACTUATING = setOf("tap", "tap_xy", "type_text", "scroll", "go", "open_app")
+
+        /** A form stops taking new fields after this, inside the 15 s every tool gets. */
+        private const val FORM_MS = 9_000L
+        private val PRESSES = setOf("tap", "double_tap", "long_press")
+        val ACTUATING = setOf(
+            "tap",
+            "tap_xy",
+            "type_text",
+            "press_key",
+            "fill_form",
+            "scroll",
+            "scroll_until",
+            "swipe",
+            "drag",
+            "double_tap",
+            "long_press",
+            "pinch",
+            "go",
+            "open_app"
+        )
 
         /** Handled by [Skill]s. */
         val SKILLS = setOf(

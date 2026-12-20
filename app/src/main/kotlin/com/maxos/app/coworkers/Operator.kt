@@ -195,7 +195,12 @@ class Operator(
             {"action":"tap","target":"n12","long":false}
             {"action":"tap_xy","x":0,"y":0}   (only with an attached screenshot; pixels of that image)
             {"action":"type_text","text":"...","target":"n7","clear_first":true,"submit":false}
-            {"action":"scroll","direction":"down","target":"n3"}
+            {"action":"press_key","key":"enter|backspace|tab|delete_word|select_all"}
+            {"action":"fill_form","fields":[{"field":"n7","value":"..."}],"submit":false}   (true/false for switches, option text for dropdowns)
+            {"action":"scroll","direction":"down","target":"n3","amount":"small|page|to_end"}
+            {"action":"scroll_until","text":"...","direction":"down"}
+            {"action":"swipe","from":"n3","to":"n5"}   {"action":"drag","from":"n3","to":"n5"}   (drag holds first, to reorder)
+            {"action":"double_tap","target":"n4"}   {"action":"long_press","target":"n4"}   {"action":"pinch","direction":"in|out"}
             {"action":"go","action_name":"back|home|recents|notifications|quick_settings"}
             {"action":"open_app","name":"YouTube"}
             {"action":"wait_for","text":"...","timeout_ms":3000}

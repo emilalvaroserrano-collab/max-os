@@ -127,6 +127,8 @@ class MaxOsForegroundService : LifecycleService() {
             key,
             LiveConfig(
                 voices = voice.providerVoiceIds,
+                // The debug switch for LOW thinking; the live voice stays at minimal by design.
+                thinkingLevel = if (settings.diagLowThinking) "LOW" else "MINIMAL",
                 systemInstruction = systemInstruction(voice, settings.controlMode == ControlMode.AUTONOMOUS, memory?.notes(), routineStore(this).all.map { it.name }),
                 functionDeclarations = ToolDeclarations.array
             ),
