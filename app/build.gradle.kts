@@ -12,8 +12,8 @@ android {
         applicationId = "com.maxos.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.5.0"
+        versionCode = 7
+        versionName = "0.6.0"
         // -Pabi=arm64-v8a builds a smaller APK for modern phones only.
         buildConfigField("boolean", "DIAG", "false")
         ndk { abiFilters += (findProperty("abi") as String?)?.let(::listOf) ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
