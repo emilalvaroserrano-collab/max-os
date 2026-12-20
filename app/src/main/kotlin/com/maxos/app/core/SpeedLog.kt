@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.update
 object SpeedLog {
     data class Sample(val tool: String, val ms: Long, val bytes: Int = 0)
 
-    data class Stats(val count: Int, val p50: Long, val p90: Long, val p95: Long)
+    data class Stats(val count: Int, val p50: Long, val p90: Long, val p95: Long, val p99: Long)
 
     const val KEEP = 50
     private val _samples = MutableStateFlow<List<Sample>>(emptyList())
@@ -19,14 +19,14 @@ object SpeedLog {
         _samples.update { (it + Sample(tool, ms.coerceAtLeast(0), bytes)).takeLast(KEEP) }
     }
 
-    /** p50/p90/p95 of the last 50 actions, grouped by tool, sorted by name. */
+    /** p50/p90/p95/p99 of the last 50 actions, grouped by tool, sorted by name. */
     fun stats(): Map<String, Stats> = _samples.value.groupBy { it.tool }.mapValues { (_, s) -> of(s.map { it.ms }) }.toSortedMap()
 
     fun of(values: List<Long>): Stats {
-        if (values.isEmpty()) return Stats(0, 0, 0, 0)
+        if (values.isEmpty()) return Stats(0, 0, 0, 0, 0)
         val sorted = values.sorted()
         fun p(q: Double): Long = sorted[(ceil(sorted.size * q).toInt() - 1).coerceIn(0, sorted.lastIndex)]
-        return Stats(sorted.size, p(0.5), p(0.9), p(0.95))
+        return Stats(sorted.size, p(0.5), p(0.9), p(0.95), p(0.99))
     }
 
     fun reset() {
