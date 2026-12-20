@@ -13,6 +13,7 @@ import com.maxos.app.code.CodeProjectStore
 import com.maxos.app.code.CodeRunner
 import com.maxos.app.code.CodeSkill
 import com.maxos.app.connectors.AttachmentStore
+import com.maxos.app.connectors.DriveClient
 import com.maxos.app.connectors.GmailClient
 import com.maxos.app.connectors.GoogleAuth
 import com.maxos.app.core.ActivityBridge
@@ -29,11 +30,20 @@ import com.maxos.app.skills.RoutineSkill
 import com.maxos.app.skills.Skill
 import com.maxos.app.skills.VaultSkill
 import com.maxos.app.storage.AgentSettings
+import com.maxos.app.storage.SecureApiKeyStore
 import com.maxos.app.storage.SheetAuthGate
+import com.maxos.app.storage.SpendingCap
 import com.maxos.app.storage.TokenStore
 import com.maxos.app.storage.Vault
 import com.maxos.app.storage.reminderStore
 import com.maxos.app.storage.routineStore
+import com.maxos.app.studio.AndroidStudioPlatform
+import com.maxos.app.studio.GeminiImageMaker
+import com.maxos.app.studio.StudioBudget
+import com.maxos.app.studio.StudioDrive
+import com.maxos.app.studio.StudioExport
+import com.maxos.app.studio.StudioFiles
+import com.maxos.app.studio.StudioHost
 import com.maxos.app.studio.StudioSkill
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -49,7 +59,9 @@ fun phoneSkills(
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     coding: suspend (String) -> String = { throw IllegalStateException("Code tasks need the local gateway. Open Brains settings first.") },
     update: (String) -> Unit = {},
-    activity: ActivityTracker? = ActivityBridge.tracker
+    activity: ActivityTracker? = ActivityBridge.tracker,
+    sendImage: ((ByteArray) -> Unit)? = null,
+    cap: SpendingCap? = null
 ): List<Skill> {
     val tokens = TokenStore(context)
     val http = OkHttpClient()
@@ -92,7 +104,7 @@ fun phoneSkills(
         NotificationSkill(MaxNotificationListener.inbox),
         GmailSkill(gmail, attachmentSource = { name -> outbox.resolve(name) }, saveAttachment = { name, bytes -> saveToDownloads(context, name, bytes) }),
         VaultSkill(vault),
-        StudioSkill(),
+        studioSkill(context, http, auth, sendImage, cap),
         CodeSkill(
             runner = codeRunner,
             store = codeStore,
@@ -114,4 +126,27 @@ private suspend fun saveToDownloads(context: Context, name: String, bytes: ByteA
         file.writeBytes(bytes)
         file.absolutePath
     }.getOrNull()
+}
+
+/** Studio with its renderer, image maker (same service key as the voice), Drive and the spending cap. */
+private fun studioSkill(context: Context, http: OkHttpClient, auth: GoogleAuth, sendImage: ((ByteArray) -> Unit)?, cap: SpendingCap?): StudioSkill {
+    val (session, assets, library) = StudioHost.start(context.applicationContext.filesDir)
+    val drive = DriveClient(http, { auth.accessToken() }, refresh = { auth.forceRefresh() })
+    val budget = cap?.let { c ->
+        object : StudioBudget {
+            override fun allowed() = c.state() != "stop"
+            override fun spend(php: Float) = c.add(php)
+        }
+    }
+    return StudioSkill(
+        session = session,
+        library = library,
+        assets = assets,
+        export = StudioExport(assets::get, StudioFiles::toJpeg),
+        platform = AndroidStudioPlatform(context.applicationContext),
+        images = GeminiImageMaker(http, { SecureApiKeyStore(context).get() }),
+        budget = budget,
+        drive = StudioDrive { file, googleType -> drive.upload(file.name, file.bytes, file.mime, googleType).link },
+        sendImage = sendImage
+    )
 }

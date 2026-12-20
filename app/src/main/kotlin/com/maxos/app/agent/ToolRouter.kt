@@ -801,7 +801,7 @@ class ToolRouter(
             "vault_save", "vault_fill", "vault_list", "vault_show", "vault_delete",
             "email_search", "email_read", "email_draft", "email_send", "email_save_attachment",
             "studio_draw", "studio_edit", "studio_look", "studio_clear", "studio_undo", "studio_scene3d",
-            "studio_image", "doc_create", "doc_edit", "doc_export", "doc_open",
+            "studio_image", "studio_save", "studio_share", "doc_create", "doc_edit", "doc_export", "doc_open",
             "code_task", "code_run", "code_test", "code_status", "code_stop", "code_show", "code_export",
             "calendar",
             "find_contact",

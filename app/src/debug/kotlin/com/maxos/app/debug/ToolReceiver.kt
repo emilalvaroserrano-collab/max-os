@@ -200,7 +200,7 @@ class ToolReceiver : BroadcastReceiver() {
         saveUsage = {},
         endSession = {},
         memory = MemoryStore.open(context),
-        skills = phoneSkills(context.applicationContext),
+        skills = phoneSkills(context.applicationContext, sendImage = { live?.sendImage(it) ?: Log.i("MaxTool", "image: ${it.size} bytes") }),
         openCamera = { context.applicationContext.openActivity(Intent(context, com.maxos.app.ui.MainActivity::class.java)) }
     )
 
