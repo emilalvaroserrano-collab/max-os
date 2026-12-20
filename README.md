@@ -92,6 +92,7 @@ To test what R8 did to the code, install `./gradlew :app:assembleStaging`: the r
 ## Mermaid: Max OS Session Workflow
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {}}}%%
 flowchart TD
     A[Orb Tap] --> B{Accessibility<br>Service Enabled?}
     B -- No --> C[Enable in Settings]
