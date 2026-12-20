@@ -14,6 +14,8 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
+      - name: Studio renderer tests
+        run: node --test app/src/test/js/*.test.mjs
       - uses: gradle/actions/setup-gradle@v4
       - name: Lint, unit tests, debug APK
         run: ./gradlew :app:ktlintCheck :app:detekt :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
