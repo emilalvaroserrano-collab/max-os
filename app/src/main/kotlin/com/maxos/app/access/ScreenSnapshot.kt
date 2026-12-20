@@ -11,10 +11,12 @@ import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 sealed interface Shot {
-    class Taken(val jpeg: ByteArray, val width: Int, val height: Int) : Shot
+    /** [ocr] is the on-device OCR text of the same frame (empty when OCR found nothing or failed). */
+    class Taken(val jpeg: ByteArray, val width: Int, val height: Int, val ocr: String = "") : Shot
     data class Refused(val reason: String, val privacy: Boolean) : Shot
 }
 
@@ -52,7 +54,8 @@ class ScreenSnapshot(private val service: AccessibilityService, private val cont
                             controller.shotScale = full.width.toFloat() / small.width
                             val out = ByteArrayOutputStream()
                             small.compress(Bitmap.CompressFormat.JPEG, 80, out)
-                            Shot.Taken(out.toByteArray(), small.width, small.height)
+                            val ocr = runCatching { runBlocking { ScreenOcr.text(small) } }.getOrDefault("")
+                            Shot.Taken(out.toByteArray(), small.width, small.height, ocr)
                         }
                     }.getOrElse { Shot.Refused("The screenshot failed.", false) }
                     if (cont.isActive) cont.resume(shot)

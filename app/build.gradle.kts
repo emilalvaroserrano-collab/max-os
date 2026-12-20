@@ -12,9 +12,10 @@ android {
         applicationId = "com.maxos.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.5.0"
+        versionCode = 7
+        versionName = "0.6.0"
         // -Pabi=arm64-v8a builds a smaller APK for modern phones only.
+        buildConfigField("boolean", "DIAG", "false")
         ndk { abiFilters += (findProperty("abi") as String?)?.let(::listOf) ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
@@ -32,6 +33,7 @@ android {
     }
 
     buildTypes {
+        debug { buildConfigField("boolean", "DIAG", "true") }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -43,6 +45,7 @@ android {
             applicationIdSuffix = ".staging"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
+            buildConfigField("boolean", "DIAG", "true")
         }
     }
     sourceSets.getByName("staging") {
@@ -50,12 +53,20 @@ android {
         manifest.srcFile("src/debug/AndroidManifest.xml")
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+        aidl = true
+    }
 
     // Compressed native libraries keep the sideloaded APK small.
     packaging { jniLibs.useLegacyPackaging = true }
 
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // android.util.Log in plain JVM tests.
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -72,6 +83,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
+    implementation(libs.mlkit.text.recognition)
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.view)
     // Offline wake word. Not on Maven Central: GitHub release v2.0.4, static-link-onnxruntime AAR.

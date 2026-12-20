@@ -22,7 +22,7 @@ fun interface OperatorBrain {
     suspend fun decide(prompt: String, screenshot: ByteArray?): String
 }
 
-/** Long multi-step jobs: observe -> decide -> guard -> act -> settle (§5.4). One task at a time. */
+/** Long multi-step jobs: observe -> decide -> guard -> act -> settle (§5.4). Up to [MAX_PARALLEL] tasks run as a swarm; their screen actions still serialize one at a time inside ToolRouter, so they interleave instead of colliding mid-gesture. */
 class Operator(
     private val phone: PhoneController,
     private val brain: OperatorBrain,
@@ -64,7 +64,9 @@ class Operator(
             pending.complete(m.groupValues[2].trim())
             return ToolResult(ToolStatus.IN_PROGRESS, "Passed on; still working.", idData(t.id))
         }
-        if (running) return ToolResult.blocked("Another task is still running. Stop it first.")
+        if (tasks.values.count { !it.finished.isCompleted } >= MAX_PARALLEL) {
+            return ToolResult.blocked("$MAX_PARALLEL background tasks are already running. Stop one with stop_task, or wait for a finish update.")
+        }
 
         val task = Task("t${++counter}", goal)
         tasks[task.id] = task
@@ -185,7 +187,8 @@ class Operator(
 
     private fun idData(id: String) = buildJsonObject { put("task_id", id) }
 
-    private companion object {
+    companion object {
+        const val MAX_PARALLEL = 3
         const val THIN = 3
         const val MAX_REPEATS = 3
         val ANSWER = Regex("^\\s*answer for (t\\d+):\\s*(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
@@ -195,7 +198,13 @@ class Operator(
             {"action":"tap","target":"n12","long":false}
             {"action":"tap_xy","x":0,"y":0}   (only with an attached screenshot; pixels of that image)
             {"action":"type_text","text":"...","target":"n7","clear_first":true,"submit":false}
-            {"action":"scroll","direction":"down","target":"n3"}
+            {"action":"press_key","key":"enter|backspace|tab|delete_word|select_all"}
+            {"action":"fill_form","fields":[{"field":"n7","value":"..."}],"submit":false}   (true/false for switches, option text for dropdowns)
+            {"action":"scroll","direction":"down","target":"n3","amount":"small|page|to_end"}
+            {"action":"scroll_until","text":"...","direction":"down"}
+            {"action":"swipe","from":"n3","to":"n5"}   {"action":"drag","from":"n3","to":"n5"}   (drag holds first, to reorder)
+            {"action":"double_tap","target":"n4"}   {"action":"long_press","target":"n4"}   {"action":"pinch","direction":"in|out"}
+            {"action":"draw_path","points":"100,200;150,250;200,200"}   (smooth continuous stroke for drawing/canvas apps)
             {"action":"go","action_name":"back|home|recents|notifications|quick_settings"}
             {"action":"open_app","name":"YouTube"}
             {"action":"wait_for","text":"...","timeout_ms":3000}

@@ -1,7 +1,10 @@
 package com.maxos.app.agent
 
+import com.maxos.app.core.DiagLog
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 enum class ToolStatus(val wire: String) {
@@ -27,6 +30,10 @@ data class ToolResult(
         screenAfter?.let { put("screen_after", it) }
     }
 
+    /** For DiagLog. Only phone tools have summaries written by us; the rest can hold names and messages. */
+    fun diag(tool: String): String = "${status.wire} ok=${status == ToolStatus.DONE} " +
+        if (tool in ToolRouter.PHONE) DiagLog.mask(summary) else "summary(${summary.length})"
+
     companion object {
         fun done(summary: String, data: JsonObject? = null, screenAfter: String? = null) = ToolResult(ToolStatus.DONE, summary, data, screenAfter)
         fun failed(summary: String, data: JsonObject? = null) = ToolResult(ToolStatus.FAILED, summary, data)
@@ -35,4 +42,7 @@ data class ToolResult(
     }
 }
 
-data class ToolCall(val id: String, val name: String, val args: JsonObject)
+data class ToolCall(val id: String, val name: String, val args: JsonObject) {
+    /** Argument names with the length of each value, for DiagLog. */
+    fun sizes(): String = args.entries.joinToString(",", "{", "}") { (k, v) -> "$k(${(v as? JsonPrimitive)?.contentOrNull?.length ?: v.toString().length})" }
+}

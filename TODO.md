@@ -25,9 +25,8 @@ Later/optional: `gemini-live-duplex-1` behind the same `LiveBackend` interface
 ## 1. Ground truth first: capture the wire format
 
 The Python sample in AI Studio already works. Before writing Kotlin:
-- [ ] Run the sample (`--mode screen`) with your key and log the raw WebSocket frames (e.g. `websockets` debug logging or `mitmproxy`). Save `setup`, `realtimeInput`, `serverContent`, `toolCall`, `toolResponse`, `goAway`, `sessionResumptionUpdate` samples to `docs/wire/`.
-- [ ] Add one test function declaration to the sample and capture a `toolCall` → `toolResponse` round trip.
-- [ ] Kotlin `WireModels.kt` is written from these captures, and unit tests parse the captured JSON.
+- [x] Captured real frames with a raw WebSocket client (2026-12-20): `setup`, `setupComplete`, `realtimeInput`, `clientContent`, `serverContent` (audio + transcript + turnComplete/usage), and a `toolCall` → `toolResponse` round trip are in `docs/wire/` (see its README). `goAway`, `sessionResumptionUpdate` and `toolCallCancellation` were not observed in the short session.
+- [x] `WireCodecTest.capturedFramesParse` parses the captured JSON; the codec's shapes matched the captures.
 
 Expected shapes (verify against captures):
 ```json
@@ -241,7 +240,7 @@ How you work:
 - [x] Deps: coroutines, kotlinx-serialization, OkHttp, DataStore, Keystore/security-crypto, lifecycle-service. Tests: JUnit, coroutines-test, MockK, Turbine, Robolectric.
 - [x] GitHub Actions (unit tests, debug APK) — `.github/workflows/ci.yml`.
 - [x] ktlint + detekt (`./gradlew :app:ktlintCheck :app:detekt`).
-- [ ] Run the Python sample and capture wire frames (§1).
+- [x] Capture wire frames (§1): real samples in `docs/wire/` (2026-12-20).
 - ✅ Blank app runs on the phone; `docs/wire/` has real samples.
 
 ### M1 — Talk
@@ -256,12 +255,12 @@ How you work:
 - [x] Accessibility service + config.
 - [x] ScreenReader + NodeIndex; `read_screen`. Banking/wallet/health apps are reported secure by package name; an empty tree is "thin" (canvas app), not secure.
 - [x] Orb overlay; setup step for accessibility + "Allow restricted settings".
-- [ ] ✅ Correct "what's on my screen?" in Settings (read correctly on the emulator), Chrome, WhatsApp; banking app reported as secure.
+- [ ] ✅ Correct "what's on my screen?" in Settings (read correctly on the emulator), Chrome, WhatsApp; banking app reported as secure. YouTube now reads correctly on the emulator after the noise-filter fix (it was empty before); see `docs/diag.md`.
 
 ### M3 — Act
 - [x] Actuator + SettleWatcher; tools 2–8; single-flight queue; cancellation.
 - [x] SafetyGuard + ConfirmationBroker + `confirm_action` + ConfirmCard + update turns. Stricter than §5.6: the yes must come after the question, the target must be unchanged, and nothing else runs while a question is open.
-- [ ] ✅ "I-on ang Wi-Fi", "Search YouTube for lofi", "Text Kim 'pauwi na ako' on WhatsApp" (stops for confirmation; sends only after a clear yes).
+- [ ] ✅ "I-on ang Wi-Fi", "Search YouTube for lofi", "Text Kim 'pauwi na ako' on WhatsApp" (stops for confirmation; sends only after a clear yes). On the emulator (2026-12-20, `docs/diag.md`): typing/submit, `press_key`, `fill_form`, swipe/drag/double-tap/long-press/pinch and `scroll_until` all work directly; by voice (debug chat) Settings scroll and YouTube reads work, and an uninstall stops for confirmation. Wi-Fi toggling and a WhatsApp send are still unverified.
 
 ### M4 — Operator
 - [x] Operator loop, `run_task` / `task_status` / `stop_task`, update turns, confirmation and ask-user pauses. Tested with a scripted planner; `GeminiTextBrain` falls back from gemini-3.8-flash (often 503) to gemini-3.5-flash-lite; no full real-model task yet.
@@ -286,6 +285,7 @@ How you work:
 - [x] White-label: the UI never names the model or provider, except the privacy disclosure, Privacy & legal and the accessibility description, which must (`BrandTest`).
 - [x] Max OS look: `MaxTheme`, Ember Orb icon (adaptive, themed, notification), splash, wordmark.
 - [x] Thinking style (Quick/Balanced/Deep) sets how hard the Operator's planner thinks. The live voice stays at minimal: higher levels made it stop calling tools.
+- [x] Full-control upgrade (2026-12-20): `draw_path` continuous multi-point strokes for drawing/canvas apps (`Strokes.curve` smoothing + one unbroken `TouchGestures.path` stroke; accessibility gestures carry no pressure/tilt, so brush width follows the app — true pressure needs MotionEvent injection, future work); on-device OCR (ML Kit bundled models) on snapshots and screen share — `look_at_screen` returns the OCR text in `data.ocr`, and `watch` pushes "(screen text)" updates when it changes; the Operator runs up to 3 tasks in parallel as a swarm (screen actions still serialize in `ToolRouter`); the system prompt is execution-first (do it yourself, only hand back sign-in/payment/missing info). Honest limits: call-audio docking (feeding call audio into STT and TTS into the call mic) is impossible for a third-party app on stock Android (call-stream capture/injection needs system privileges), so voice calls stay human-carried via the dialer; YOLO26 is not bundled — the accessibility tree + screenshot VLM + OCR already cover UI perception, and YOLO would only add canvas-icon detection the VLM does visually.
 - [x] Skills (`skills/`), tools that use Android APIs instead of the screen. All go through `ToolRouter.runSkill`: anything that reaches other people is held for approval; in full control it runs at once, except messages or calls to numbers that are neither a contact nor spoken by the user, and texts containing codes. Refused while the phone is locked (alarms excepted).
   - Direct: calendar, contacts, calls, SMS, alarms/timers, directions. **Not tested: a real SMS, call or calendar write.**
   - Routines: described, or shown once (`TeachRecorder`; passwords and private apps are never recorded).

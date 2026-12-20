@@ -87,6 +87,15 @@
             </intent-filter>
         </service>
 
+        <!-- Power input, off by default: hands the app Shizuku's binder. Only the system's shell may call it. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
         <receiver
             android:name=".service.ReminderReceiver"
             android:exported="false">

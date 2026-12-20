@@ -18,6 +18,12 @@ Needs JDK 21 and Android SDK platform 37.2.
 3. Turn on Max OS under Accessibility so it can read and tap the screen.
 4. Tap the orb and talk.
 
+Max can also draw continuous strokes (`draw_path`) in canvas apps, read on-screen text with on-device OCR (snapshots and screen share), and run up to three background tasks in parallel.
+
+Optional: under Settings › Phone control, **Power input** lets Max tap, swipe, drag and type
+through Shizuku (a helper you install and start yourself) in apps that ignore accessibility
+actions. It is off by default and never used on banking/wallet/health screens or Max's own screen.
+
 ## Drive the tools without a model (debug builds)
 
 ```sh
@@ -30,6 +36,10 @@ adb logcat -s MaxTool
 - `--es chat "Hi Max|How are you?"` holds a text conversation with the real model, using the saved key and notes (costs a little).
 - `--es plan DEEP` (or `QUICK`, `BALANCED`) times one planning step at that thinking style.
 - `--es clip "Leda|kiara|Hi!"` has a voice say a line into the app's external `files/kiara.pcm` (24 kHz mono), for the samples in `res/raw`.
+- `--es said "yes"` before a tool call feeds the user transcript, so a held action can be confirmed without a model.
+- Debug and staging builds also have a **LOW thinking** switch (Settings › Diagnostics) that tries the live model with `thinkingLevel: LOW` instead of the usual minimal; that getter is always off in release builds.
+
+Real BidiGenerateContent frames from a model exchange live in [docs/wire/](docs/wire/README.md); the full-control test runs are recorded in [docs/diag.md](docs/diag.md).
 
 ## Release builds
 

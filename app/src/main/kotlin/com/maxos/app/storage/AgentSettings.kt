@@ -1,6 +1,7 @@
 package com.maxos.app.storage
 
 import android.content.Context
+import com.maxos.app.BuildConfig
 import com.maxos.app.audio.AudioEngine
 
 /** How Max handles actions that SafetyGuard would normally hold for approval. */
@@ -44,6 +45,20 @@ class AgentSettings(context: Context) {
             prefs.edit().putBoolean(KEY_ONBOARDED, value).apply()
         }
 
+    /** Let Max use Shizuku for apps that ignore accessibility actions. */
+    var powerInput: Boolean
+        get() = prefs.getBoolean(KEY_POWER, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_POWER, value).apply()
+        }
+
+    /** Debug and staging builds only: try the live model with LOW thinking. */
+    var diagLowThinking: Boolean
+        get() = BuildConfig.DIAG && prefs.getBoolean(KEY_LOW, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_LOW, value).apply()
+        }
+
     /** Listen for "Hey Max" while no session is running. Off until the user turns it on. */
     var wakeWord: Boolean
         get() = prefs.getBoolean(KEY_WAKE, false)
@@ -69,6 +84,8 @@ class AgentSettings(context: Context) {
         const val FILE = "agent_settings"
         const val KEY_THINKING = "thinking_style"
         const val KEY_ONBOARDED = "onboarded"
+        const val KEY_POWER = "power_input"
+        const val KEY_LOW = "diag_low_thinking"
         const val KEY_WAKE = "wake_word"
         const val KEY_HIDDEN = "hidden_apps"
         const val KEY_GAIN = "voice_gain"

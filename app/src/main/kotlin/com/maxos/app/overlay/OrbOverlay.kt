@@ -17,6 +17,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.maxos.app.R
+import com.maxos.app.access.Pt
 import com.maxos.app.core.AgentState
 import com.maxos.app.core.AgentStateHolder
 import com.maxos.app.core.PendingConfirmation
@@ -25,9 +26,12 @@ import com.maxos.app.voice.VoiceStore
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Floating orb plus the Approve/Cancel card, drawn over other apps. */
 class OrbOverlay(private val context: Context) {
@@ -39,6 +43,7 @@ class OrbOverlay(private val context: Context) {
     private var card: View? = null
     private var cardId: String? = null
     private var shown = false
+    private var homeX: Int? = null
 
     private val params = LayoutParams(
         dp(56),
@@ -72,6 +77,35 @@ class OrbOverlay(private val context: Context) {
         scope.cancel()
         renderCard(null)
         wm.removeView(orb)
+    }
+
+    /** Lets touches through while Max gestures, and leaves the spot if a stroke crosses it. */
+    suspend fun stepAside(points: List<Pt>) = withContext(Dispatchers.Main.immediate) {
+        if (!shown) return@withContext
+        val size = dp(56)
+        val inTheWay = points.any { it.x >= params.x - dp(16) && it.x <= params.x + size + dp(16) && it.y >= params.y - dp(16) && it.y <= params.y + size + dp(16) } || crosses(points, size)
+        homeX = params.x
+        params.flags = params.flags or LayoutParams.FLAG_NOT_TOUCHABLE
+        val width = context.resources.displayMetrics.widthPixels
+        if (inTheWay) params.x = if (params.x > width / 2) 0 else width - size
+        wm.updateViewLayout(orb, params)
+        if (inTheWay) delay(50) // until the window has moved
+    }
+
+    private fun crosses(points: List<Pt>, size: Int) = points.zipWithNext().any { (a, b) ->
+        (0..10).any { i ->
+            val x = a.x + (b.x - a.x) * i / 10
+            val y = a.y + (b.y - a.y) * i / 10
+            x >= params.x && x <= params.x + size && y >= params.y && y <= params.y + size
+        }
+    }
+
+    suspend fun comeBack() = withContext(NonCancellable + Dispatchers.Main.immediate) {
+        if (!shown) return@withContext
+        params.flags = params.flags and LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        homeX?.let { params.x = it }
+        homeX = null
+        wm.updateViewLayout(orb, params)
     }
 
     fun flash() {

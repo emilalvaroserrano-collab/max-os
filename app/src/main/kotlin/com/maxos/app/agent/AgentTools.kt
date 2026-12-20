@@ -3,6 +3,7 @@ package com.maxos.app.agent
 import com.maxos.app.access.MaxOsAccessibilityService
 import com.maxos.app.access.Shot
 import com.maxos.app.core.AgentState
+import com.maxos.app.core.DiagLog
 import com.maxos.app.core.PendingConfirmation
 import com.maxos.app.coworkers.Operator
 import com.maxos.app.coworkers.OperatorBrain
@@ -78,7 +79,8 @@ class AgentTools(
 
     override suspend fun execute(call: ToolCall): ToolResult {
         if (MaxOsAccessibilityService.instance.value == null && call.name !in ToolRouter.OFF_SCREEN) {
-            return ToolResult.failed("Phone control is off. Ask the user to turn on Max OS in Accessibility settings.")
+            DiagLog.log { "a11y off" }
+            return ToolResult.failed("Phone control is off: the user has to turn on Max OS in Accessibility settings (Max, gear, Phone control). Until then you can't see or touch the screen.")
         }
         if (locked() && call.name in ToolRouter.SKILLS && call.name != "set_alarm") return ToolResult.blocked("The phone is locked. Ask the user to unlock it first.")
         if (call.name !in ToolRouter.ACTUATING) return router.execute(call)
@@ -144,6 +146,7 @@ class AgentTools(
                 buildJsonObject {
                     put("width", s.width)
                     put("height", s.height)
+                    if (s.ocr.isNotEmpty()) put("ocr", s.ocr)
                 }
             )
         }
@@ -157,11 +160,22 @@ private class LivePhone : PhoneController {
 
     override suspend fun readScreen(interactiveOnly: Boolean) = c.readScreen(interactiveOnly)
     override suspend fun inspect(target: String?) = c.inspect(target)
+    override suspend fun inspectField(target: String?, userWords: String, anyControl: Boolean) = c.inspectField(target, userWords, anyControl)
+    override suspend fun findSubmit() = c.findSubmit()
     override suspend fun inspectAt(x: Int, y: Int) = c.inspectAt(x, y)
     override suspend fun tap(target: String, long: Boolean) = c.tap(target, long)
     override suspend fun tapXy(x: Int, y: Int) = c.tapXy(x, y)
-    override suspend fun typeText(text: String, target: String?, clearFirst: Boolean, submit: Boolean) = c.typeText(text, target, clearFirst, submit)
-    override suspend fun scroll(direction: String, target: String?) = c.scroll(direction, target)
+    override suspend fun typeText(r: TypeRequest) = c.typeText(r)
+    override suspend fun fillField(field: String, value: String, secretOk: Boolean) = c.fillField(field, value, secretOk)
+    override suspend fun pressKey(key: String) = c.pressKey(key)
+    override suspend fun scroll(direction: String, target: String?, amount: String) = c.scroll(direction, target, amount)
+    override suspend fun scrollUntil(text: String, direction: String, max: Int) = c.scrollUntil(text, direction, max)
+    override suspend fun swipe(from: String, to: String, ms: Long) = c.swipe(from, to, ms)
+    override suspend fun drag(from: String, to: String, holdMs: Long) = c.drag(from, to, holdMs)
+    override suspend fun doubleTap(target: String) = c.doubleTap(target)
+    override suspend fun longPress(target: String, ms: Long) = c.longPress(target, ms)
+    override suspend fun pinch(target: String?, direction: String) = c.pinch(target, direction)
+    override suspend fun draw(points: List<com.maxos.app.access.Pt>, durationMs: Long) = c.draw(points, durationMs)
     override suspend fun go(action: String) = c.go(action)
     override suspend fun openApp(name: String) = c.openApp(name)
     override suspend fun waitFor(text: String?, timeoutMs: Long) = c.waitFor(text, timeoutMs)

@@ -21,23 +21,24 @@ sealed interface Resolution {
 
 object ScreenFormatter {
     private const val MAX_TEXT = 60
+
+    /** System bars. Only in the system's own window: apps use such names for their content too. */
+    private const val SYSTEM_UI = "com.android.systemui"
     private val NOISE = Regex("status_bar|statusbar|navigation_bar|navigationbar|system_icons|battery|clock")
 
     fun format(root: UiNode, activity: String? = null, interactiveOnly: Boolean = false, maxNodes: Int = 300): ScreenRead {
-        val lines = ArrayList<String>()
         val index = LinkedHashMap<String, UiNode>()
         var n = 0
 
         fun walk(node: UiNode, rowLabel: String) {
             if (!node.visible) return
-            if (node.viewId?.let { NOISE.containsMatchIn(it) } == true) return
+            if (node.packageName == SYSTEM_UI && node.viewId?.let { NOISE.containsMatchIn(it) } == true) return
             if (index.size < maxNodes) {
                 // A button already shows its child's text; listing both makes every label ambiguous.
                 val keep = node.interactive || (!interactiveOnly && node.label.isNotEmpty() && node.label != rowLabel)
                 if (keep && node.area > 0) {
                     val id = "n${++n}"
                     index[id] = node
-                    lines += line(id, node)
                 }
             }
             node.children.forEach { walk(it, if (node.clickable) node.label else rowLabel) }
@@ -46,12 +47,16 @@ object ScreenFormatter {
 
         val pkg = root.packageName.ifBlank { null }
         val header = "APP ${root.packageName}" + (activity?.let { "/$it" } ?: "")
+        val lines = index.map { (id, node) ->
+            // An empty box says nothing; name it after the label beside it.
+            line(id, node, if (node.editable && (node.label.isEmpty() || node.password)) FieldFinder.labelFor(node, index.values) else null)
+        }
         val body = lines.ifEmpty { listOf("(no labelled elements; use look_at_screen)") }
         val text = (listOf(header) + body).joinToString("\n")
         return ScreenRead(text, index, text.hashCode(), false, pkg)
     }
 
-    private fun line(id: String, n: UiNode): String {
+    private fun line(id: String, n: UiNode, name: String?): String {
         val kind = when {
             n.editable -> "input"
             n.clickable || n.longClickable -> "btn"
@@ -76,6 +81,7 @@ object ScreenFormatter {
         return buildString {
             append(id).append(' ').append(kind)
             if (label.isNotEmpty()) append(" \"").append(label.replace("\"", "'")).append('"')
+            if (name != null) append(" for \"").append(name.take(MAX_TEXT).replace("\"", "'")).append('"')
             if (flags.isNotEmpty()) append(' ').append(flags.joinToString(" "))
         }
     }

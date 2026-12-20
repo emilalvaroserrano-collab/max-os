@@ -22,6 +22,7 @@ import com.maxos.app.live.LiveEvent
 import com.maxos.app.live.systemInstruction
 import com.maxos.app.service.phoneSkills
 import com.maxos.app.skills.openActivity
+import com.maxos.app.storage.AgentSettings
 import com.maxos.app.storage.MemoryStore
 import com.maxos.app.storage.SecureApiKeyStore
 import com.maxos.app.storage.ThinkingStyle
@@ -95,7 +96,12 @@ class ToolReceiver : BroadcastReceiver() {
         val live = Live1BidiBackend(
             OkHttpClient(),
             key,
-            LiveConfig(voices = voice.providerVoiceIds, systemInstruction = systemInstruction(voice, false, memory.notes(), routineStore(context).all.map { it.name }), functionDeclarations = ToolDeclarations.array),
+            LiveConfig(
+                voices = voice.providerVoiceIds,
+                thinkingLevel = if (AgentSettings(context).diagLowThinking) "LOW" else "MINIMAL",
+                systemInstruction = systemInstruction(voice, false, memory.notes(), routineStore(context).all.map { it.name }),
+                functionDeclarations = ToolDeclarations.array
+            ),
             scope
         )
         Companion.live = live

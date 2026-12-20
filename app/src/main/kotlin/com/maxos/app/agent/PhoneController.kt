@@ -1,9 +1,19 @@
 package com.maxos.app.agent
 
+import com.maxos.app.access.Pt
+import com.maxos.app.coworkers.FieldKind
 import com.maxos.app.coworkers.ScreenRead
 
-/** What a target points at, for the SafetyGuard. */
-data class TargetInfo(val label: String, val packageName: String?, val password: Boolean, val secureScreen: Boolean)
+/** What a target points at, for the SafetyGuard. [password] also covers codes, cards and account numbers. */
+data class TargetInfo(
+    val label: String,
+    val packageName: String?,
+    val password: Boolean,
+    val secureScreen: Boolean,
+    /** Node id on the latest read, when the target is a form field or button. */
+    val id: String? = null,
+    val kind: FieldKind? = null
+)
 
 /** Outcome of one physical action. */
 data class ActionOutcome(
@@ -13,19 +23,52 @@ data class ActionOutcome(
     val screenAfter: String? = null
 )
 
+/** One `type_text`. */
+data class TypeRequest(
+    val text: String,
+    val target: String? = null,
+    val clearFirst: Boolean = false,
+    val submit: Boolean = false,
+    /** The user approved typing into a password or code field. */
+    val secretOk: Boolean = false,
+    /** What the user just said, to pick a field when no target was given. */
+    val userWords: String = "",
+    /** Whether a button with this label in this app may be pressed to submit; null never presses one. */
+    val mayPress: ((label: String, packageName: String?) -> Boolean)? = null
+)
+
 /** The phone as the tools see it. Implemented by the accessibility service; faked in tests. */
 interface PhoneController {
     suspend fun readScreen(interactiveOnly: Boolean): ScreenRead
 
-    /** Details of [target] (or the focused field when null); null if it can't be found. */
+    /** Details of [target] (id, visible text or "x,y"), or of the app on screen when null. */
     suspend fun inspect(target: String?): TargetInfo?
+
+    /** The field [typeText] (or, with [anyControl], [fillField]) would use; null if there is none. */
+    suspend fun inspectField(target: String?, userWords: String, anyControl: Boolean = false): TargetInfo?
 
     /** Details of whatever is under a point given in last-screenshot pixels. */
     suspend fun inspectAt(x: Int, y: Int): TargetInfo?
+
+    /** The button that sends the form on screen, or null. */
+    suspend fun findSubmit(): TargetInfo?
     suspend fun tap(target: String, long: Boolean): ActionOutcome
     suspend fun tapXy(x: Int, y: Int): ActionOutcome
-    suspend fun typeText(text: String, target: String?, clearFirst: Boolean, submit: Boolean): ActionOutcome
-    suspend fun scroll(direction: String, target: String?): ActionOutcome
+    suspend fun typeText(r: TypeRequest): ActionOutcome
+
+    /** Sets one form control, chosen by id or name. Never submits. */
+    suspend fun fillField(field: String, value: String, secretOk: Boolean): ActionOutcome
+    suspend fun pressKey(key: String): ActionOutcome
+    suspend fun scroll(direction: String, target: String?, amount: String): ActionOutcome
+    suspend fun scrollUntil(text: String, direction: String, max: Int): ActionOutcome
+    suspend fun swipe(from: String, to: String, ms: Long): ActionOutcome
+    suspend fun drag(from: String, to: String, holdMs: Long): ActionOutcome
+    suspend fun doubleTap(target: String): ActionOutcome
+    suspend fun longPress(target: String, ms: Long): ActionOutcome
+    suspend fun pinch(target: String?, direction: String): ActionOutcome
+
+    /** One continuous stroke through [points] (last-screenshot pixels) in [durationMs], for drawing/canvas apps. */
+    suspend fun draw(points: List<Pt>, durationMs: Long): ActionOutcome
     suspend fun go(action: String): ActionOutcome
     suspend fun openApp(name: String): ActionOutcome
     suspend fun waitFor(text: String?, timeoutMs: Long): ScreenRead
