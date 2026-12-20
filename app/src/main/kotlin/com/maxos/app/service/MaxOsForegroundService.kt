@@ -43,6 +43,7 @@ import com.maxos.app.live.LiveBackend
 import com.maxos.app.live.LiveConfig
 import com.maxos.app.live.SessionManager
 import com.maxos.app.live.systemInstruction
+import com.maxos.app.observer.ObserverHub
 import com.maxos.app.skills.CameraFeed
 import com.maxos.app.skills.openActivity
 import com.maxos.app.storage.AgentSettings
@@ -225,6 +226,9 @@ class MaxOsForegroundService : LifecycleService() {
             memory = memory,
             conversation = conversation,
             actionDelay = { settings.actionDelayMs },
+            observerLedger = ObserverHub.ledger(this),
+            observerModel = { ObserverHub.modelAllowed(this) },
+            onObserverStatus = ObserverHub::setStatus,
             skills = phoneSkills(
                 this,
                 scope = lifecycleScope,

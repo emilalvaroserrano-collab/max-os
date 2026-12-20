@@ -30,6 +30,9 @@ interface SessionTools {
     fun takeOver() = cancelActing()
     fun onUserSaid(text: String)
     fun onMaxSaid(text: String) = Unit
+
+    /** Every finished Max turn, also in text-only sessions (the Capability Observer reads it). */
+    fun onMaxTurnFinished(text: String) = Unit
     fun onUsage(usage: Usage)
     val busy: Boolean
     val lastTask: String?
@@ -351,7 +354,9 @@ class SessionManager(
 
     private fun flushMaxTurn() {
         if (maxTurn.isEmpty()) return
-        if (!state.value.textOnly) tools?.onMaxSaid(maxTurn.toString().trim())
+        val text = maxTurn.toString().trim()
+        if (!state.value.textOnly) tools?.onMaxSaid(text)
+        tools?.onMaxTurnFinished(text)
         maxTurn.clear()
     }
 

@@ -10,6 +10,9 @@ import com.maxos.app.core.PendingConfirmation
 import com.maxos.app.coworkers.Operator
 import com.maxos.app.coworkers.OperatorBrain
 import com.maxos.app.live.SessionTools
+import com.maxos.app.observer.CapabilityLedger
+import com.maxos.app.observer.CapabilityObserver
+import com.maxos.app.observer.ObserverStatus
 import com.maxos.app.skills.Skill
 import com.maxos.app.skills.TeachRecorder
 import com.maxos.app.skills.WatchSkill
@@ -45,17 +48,36 @@ class AgentTools(
     openCamera: () -> Boolean = { false },
     /** Calls, messages, notifications and places are off limits to whoever holds a locked phone. */
     private val locked: () -> Boolean = { false },
-    actionDelay: () -> Long = { 0L }
+    actionDelay: () -> Long = { 0L },
+    /** The Capability Observer's backlog; null leaves the observer off (tests, debug driver). */
+    observerLedger: CapabilityLedger? = null,
+    observerModel: () -> Boolean = { true },
+    onObserverStatus: (ObserverStatus) -> Unit = {}
 ) : SessionTools {
     private val broker = ConfirmationBroker(clock)
     private val ledger = Ledger(clock)
     private val phone = LivePhone()
     private val activity = ActivityTracker(clock)
+
+    /** Silent: watches turns for capability gaps; never speaks, never acts, never blocks the session. */
+    private val observer = observerLedger?.let { l ->
+        CapabilityObserver(
+            ledger = l,
+            classify = { prompt -> brain.decide(prompt, null) },
+            useModel = observerModel,
+            conversationId = java.util.UUID.randomUUID().toString(),
+            paused = { locked() || activity.state.value.privateScreen },
+            onStatus = onObserverStatus
+        )
+    }
     private val operator = Operator(
         phone = phone,
         brain = brain,
         scope = scope,
-        notify = pushUpdate,
+        notify = { text ->
+            pushUpdate(text)
+            observer?.update(text)
+        },
         screenshot = { (shoot() as? Shot.Taken)?.jpeg },
         activity = activity
     )
@@ -134,13 +156,20 @@ class AgentTools(
             return ToolResult.failed("Phone control is off: the user has to turn on Max OS in Accessibility settings (Max, gear, Phone control). Until then you can't see or touch the screen.")
         }
         if (locked() && call.name in ToolRouter.SKILLS && call.name != "set_alarm") return ToolResult.blocked("The phone is locked. Ask the user to unlock it first.")
-        if (call.name !in ToolRouter.ACTUATING) return router.execute(call)
+        if (call.name !in ToolRouter.ACTUATING) return router.execute(call).also { observe(call, it) }
         acting.incrementAndGet()
         return try {
-            router.execute(call)
+            router.execute(call).also { observe(call, it) }
         } finally {
             acting.decrementAndGet()
         }
+    }
+
+    /** Only the tool name, status and our own summary; never the arguments. Screen tools' summaries are masked. */
+    private fun observe(call: ToolCall, result: ToolResult) {
+        val o = observer ?: return
+        val summary = if (call.name in ToolRouter.PHONE) DiagLog.mask(result.summary) else result.summary
+        o.toolDone(call.name, result.status.wire, summary)
     }
 
     override fun cancel(ids: List<String>) = router.cancel(ids)
@@ -165,6 +194,7 @@ class AgentTools(
 
     override val talkSoFar get() = memory?.takeIf { it.enabled }?.currentTalk().orEmpty()
     override fun onUserSaid(text: String) {
+        observer?.userSaid(text)
         broker.noteUserTranscript(text)
         router.noteUserSpeech()
         saveTurn(user = true, text)
@@ -172,6 +202,10 @@ class AgentTools(
 
     override fun onMaxSaid(text: String) {
         saveTurn(user = false, text)
+    }
+
+    override fun onMaxTurnFinished(text: String) {
+        observer?.maxSaid(text)
     }
 
     private fun saveTurn(user: Boolean, text: String) {
@@ -226,6 +260,7 @@ class AgentTools(
     }
 
     fun shutdown() {
+        observer?.close()
         if (ActivityBridge.tracker === activity) ActivityBridge.tracker = null
         summarizing?.cancel()
         activityJob.cancel()

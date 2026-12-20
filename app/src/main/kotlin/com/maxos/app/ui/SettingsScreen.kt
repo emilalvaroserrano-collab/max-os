@@ -99,6 +99,7 @@ fun SettingsScreen(
     onOpenVault: () -> Unit = {},
     onOpenBrains: () -> Unit = {},
     onShutdown: () -> Unit = {},
+    onOpenObserver: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var confirmAutonomous by remember { mutableStateOf(false) }
@@ -314,6 +315,10 @@ fun SettingsScreen(
                 SwitchRow("LOW thinking", diagLowThinkingOn, onDiagLowThinkingChange)
                 Note("Debug builds only: try the live model with LOW thinking instead of minimal.")
             }
+        }
+
+        Section("Developer") {
+            LinkRow("MAX Capability Observer", "Locked", onOpenObserver)
         }
 
         Section("About") { LinkRow("About Max OS", "", onOpenAbout) }
