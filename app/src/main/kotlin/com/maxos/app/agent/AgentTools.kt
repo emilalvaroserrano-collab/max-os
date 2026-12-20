@@ -11,6 +11,7 @@ import com.maxos.app.skills.Skill
 import com.maxos.app.skills.TeachRecorder
 import com.maxos.app.skills.WatchSkill
 import com.maxos.app.storage.MemoryStore
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -72,13 +73,21 @@ class AgentTools(
 
     override val busy get() = operator.running || watch.watching
     override val lastTask get() = operator.lastGoal
+    private val acting = AtomicInteger()
+    override val workingIn get() = if (operator.running || acting.get() > 0) MaxOsAccessibilityService.instance.value?.currentApp else null
 
     override suspend fun execute(call: ToolCall): ToolResult {
         if (MaxOsAccessibilityService.instance.value == null && call.name !in ToolRouter.OFF_SCREEN) {
             return ToolResult.failed("Phone control is off. Ask the user to turn on Max OS in Accessibility settings.")
         }
         if (locked() && call.name in ToolRouter.SKILLS && call.name != "set_alarm") return ToolResult.blocked("The phone is locked. Ask the user to unlock it first.")
-        return router.execute(call)
+        if (call.name !in ToolRouter.ACTUATING) return router.execute(call)
+        acting.incrementAndGet()
+        return try {
+            router.execute(call)
+        } finally {
+            acting.decrementAndGet()
+        }
     }
 
     override fun cancel(ids: List<String>) = router.cancel(ids)

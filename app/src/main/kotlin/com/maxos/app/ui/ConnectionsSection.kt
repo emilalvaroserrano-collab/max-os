@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -68,50 +67,43 @@ fun ConnectionsSection(onOpenAppSettings: () -> Unit) {
         // Android no longer shows the question, so App info is the only way left.
         if (result.isNotEmpty() && result.none { it.value } && result.keys.none { activity?.shouldShowRequestPermissionRationale(it) == true }) onOpenAppSettings()
     }
-    val small = MaterialTheme.typography.bodySmall
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-
-    Text("Connections", style = MaterialTheme.typography.titleMedium)
-    Text("All optional. Turn on only what you want Max to use.", style = small, color = muted)
-    CONNECTIONS.forEach { c ->
-        val on = remember(refresh) { c.permissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED } }
-        ConnectionRow(c.name, c.use, on) { launcher.launch(c.permissions.toTypedArray()) }
+    Section("Connections") {
+        Note("All optional. Turn on only what you want Max to use.")
+        CONNECTIONS.forEach { c ->
+            val on = remember(refresh) { c.permissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED } }
+            ConnectionRow(c.name, c.use, on) { launcher.launch(c.permissions.toTypedArray()) }
+        }
+        val notes = remember(refresh) { context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context) }
+        ConnectionRow("Notification access", "\"Max, what did I miss?\" and replies. Sign-in codes and banking apps are always hidden from Max.", notes) {
+            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            Note("If Text messages or Notification access is greyed out or says \"Restricted setting\": open App info, tap ⋮ in the top corner, choose \"Allow restricted settings\", then try again.")
+            TextButton(onClick = onOpenAppSettings) { Text("Open App info") }
+        }
+        if (notes) NotificationApps(refresh)
     }
-    val notes = remember(refresh) { context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context) }
-    ConnectionRow("Notification access", "\"Max, what did I miss?\" and replies. Sign-in codes and banking apps are always hidden from Max.", notes) {
-        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-    }
-    if (Build.VERSION.SDK_INT >= 33) {
-        Text(
-            "If Text messages or Notification access is greyed out or says \"Restricted setting\": open App info, tap ⋮ in the top corner, choose \"Allow restricted settings\", then try again.",
-            style = small,
-            color = muted
-        )
-        TextButton(onClick = onOpenAppSettings) { Text("Open App info") }
-    }
-
-    if (notes) NotificationApps(refresh)
 
     val routines = remember(refresh) { routineStore(context).all }
-    HorizontalDivider()
-    Text("Routines", style = MaterialTheme.typography.titleMedium)
-    if (routines.isEmpty()) Text("None yet. Say \"Max, let me teach you a routine\" or describe the steps.", style = MaterialTheme.typography.bodyMedium)
-    routines.forEach { r ->
-        ItemRow(r.name, r.steps.joinToString(" → "), "Delete") {
-            routineStore(context).remove(r.name)
-            refresh++
+    Section("Routines") {
+        if (routines.isEmpty()) Note("None yet. Say \"Max, let me teach you a routine\" or describe the steps.")
+        routines.forEach { r ->
+            ItemRow(r.name, r.steps.joinToString(" → "), "Delete") {
+                routineStore(context).remove(r.name)
+                refresh++
+            }
         }
     }
 
     val reminders = remember(refresh) { reminderStore(context).all }
-    HorizontalDivider()
-    Text("Reminders", style = MaterialTheme.typography.titleMedium)
-    if (reminders.isEmpty()) Text("None. Say \"Remind me to pay the bill on Friday at 9.\"", style = MaterialTheme.typography.bodyMedium)
-    reminders.forEach { r ->
-        ItemRow(r.text, r.describe().substringAfter(r.text).removePrefix(", "), "Cancel") {
-            AndroidReminderClock(context).cancel(r)
-            reminderStore(context).replace(r.id, null)
-            refresh++
+    Section("Reminders") {
+        if (reminders.isEmpty()) Note("None. Say \"Remind me to pay the bill on Friday at 9.\"")
+        reminders.forEach { r ->
+            ItemRow(r.text, r.describe().substringAfter(r.text).removePrefix(", "), "Cancel") {
+                AndroidReminderClock(context).cancel(r)
+                reminderStore(context).replace(r.id, null)
+                refresh++
+            }
         }
     }
 }
@@ -142,7 +134,7 @@ private fun NotificationApps(refresh: Int) {
 private fun ConnectionRow(name: String, use: String, on: Boolean, onGrant: () -> Unit) {
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(if (on) "$name: on ✓" else name, style = MaterialTheme.typography.titleSmall)
+            Text(if (on) "$name: on" else name, style = MaterialTheme.typography.titleSmall)
             Text(use, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (!on) Button(onClick = onGrant, Modifier.semantics { contentDescription = "Turn on $name" }) { Text("Turn on") }

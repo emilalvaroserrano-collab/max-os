@@ -18,6 +18,7 @@ import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
+import com.maxos.app.R
 import com.maxos.app.core.AgentStateHolder
 import com.maxos.app.skills.NeedsAccess
 import com.maxos.app.skills.Reminder
@@ -131,7 +132,8 @@ class ReminderReceiver : BroadcastReceiver() {
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH))
         val tap = PendingIntent.getForegroundService(context, r.id, due, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setSmallIcon(R.drawable.ic_stat_max)
+            .setColor(context.getColor(R.color.ember))
             .setContentTitle(if (r.act) "Time to: ${r.text}" else r.text)
             .setContentText(if (r.act) "Tap to let Max start." else "Tap to talk to Max about it.")
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)

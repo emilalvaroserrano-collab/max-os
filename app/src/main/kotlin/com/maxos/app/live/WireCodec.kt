@@ -2,6 +2,7 @@ package com.maxos.app.live
 
 import com.maxos.app.agent.ToolCall
 import com.maxos.app.agent.Usage
+import com.maxos.app.voice.Voice
 import java.util.Base64
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -20,7 +21,8 @@ import kotlinx.serialization.json.putJsonObject
 
 data class LiveConfig(
     val model: String = "models/gemini-live-1",
-    val voice: String = "Fola",
+    /** Tried in order until the model accepts one. */
+    val voices: List<String> = Voice.DEFAULT.providerVoiceIds,
     /**
      * MINIMAL on purpose: with LOW or HIGH, Live 1 moved tool calls to the background and, in tests
      * with real speech, never sent them. Long reasoning belongs to the Operator.
@@ -46,7 +48,7 @@ data class ServerFrame(
 object WireCodec {
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun setup(c: LiveConfig, handle: String?): String = buildJsonObject {
+    fun setup(c: LiveConfig, handle: String?, voice: String = c.voices.first()): String = buildJsonObject {
         putJsonObject("setup") {
             put("model", c.model)
             putJsonObject("generationConfig") {
@@ -54,7 +56,7 @@ object WireCodec {
                 put("mediaResolution", "MEDIA_RESOLUTION_MEDIUM")
                 c.thinkingLevel?.let { level -> putJsonObject("thinkingConfig") { put("thinkingLevel", level) } }
                 putJsonObject("speechConfig") {
-                    putJsonObject("voiceConfig") { putJsonObject("prebuiltVoiceConfig") { put("voiceName", c.voice) } }
+                    putJsonObject("voiceConfig") { putJsonObject("prebuiltVoiceConfig") { put("voiceName", voice) } }
                 }
             }
             putJsonObject("systemInstruction") {

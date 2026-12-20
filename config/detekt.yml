@@ -8,12 +8,14 @@ complexity:
   ComplexCondition: { active: false }
   LargeClass: { active: false }
 style:
+  UnusedPrivateMember: { ignoreAnnotated: ['Preview'] }
   MagicNumber: { active: false }
   MaxLineLength: { active: false }
   ReturnCount: { active: false }
   LoopWithTooManyJumpStatements: { active: false }
   DestructuringDeclarationWithTooManyEntries: { active: false }
 naming:
+  MatchingDeclarationName: { active: false } # ktlint checks file names
   FunctionNaming: { ignoreAnnotated: ['Composable'] }
 exceptions:
   # Tool and session boundaries turn any failure into a spoken result.

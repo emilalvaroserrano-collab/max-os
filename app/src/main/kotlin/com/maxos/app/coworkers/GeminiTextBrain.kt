@@ -1,7 +1,10 @@
 package com.maxos.app.coworkers
 
+import com.maxos.app.storage.ThinkingStyle
 import java.io.IOException
+import java.time.Duration
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -26,14 +29,23 @@ import okhttp3.Response
 
 /** Operator brain on `generateContent` with a Flash-class text model. */
 class GeminiTextBrain(
-    private val client: OkHttpClient,
+    client: OkHttpClient,
     private val apiKey: String,
     /** Tried in order: the bigger model is often overloaded (503), and a step must not stall on it. */
     private val models: List<String> = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite"),
-    private val attemptMs: Long = 12_000,
-    private val baseUrl: String = "https://generativelanguage.googleapis.com/v1beta"
+    /** Read for every step, so a change in Settings applies at once. */
+    private val style: () -> ThinkingStyle = { ThinkingStyle.QUICK },
+    private val baseUrl: String = "https://generativelanguage.googleapis.com/v1beta",
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 }
 ) : OperatorBrain {
+    /** The style's own time limit applies; OkHttp's 10 s read timeout would cut off deeper thinking. */
+    private val client = client.newBuilder().readTimeout(Duration.ZERO).build()
+
+    /** Models that just failed, and until when to leave them alone, so a slow one costs one step and not every step. */
+    private val restingUntil = ConcurrentHashMap<String, Long>()
+
     override suspend fun decide(prompt: String, screenshot: ByteArray?): String {
+        val thinking = style()
         val body = buildJsonObject {
             putJsonArray("contents") {
                 addJsonObject {
@@ -51,14 +63,19 @@ class GeminiTextBrain(
                     }
                 }
             }
-            putJsonObject("generationConfig") { put("responseMimeType", "application/json") }
+            putJsonObject("generationConfig") {
+                put("responseMimeType", "application/json")
+                putJsonObject("thinkingConfig") { put("thinkingLevel", thinking.level) }
+            }
         }.toString()
         var last: Exception? = null
-        for (model in models) {
+        // Resting models go last rather than away: they are still better than no plan.
+        for (model in models.sortedBy { clock() < (restingUntil[it] ?: Long.MIN_VALUE) }) {
             try {
-                return withTimeoutOrNull(attemptMs) { ask(model, body) } ?: throw IOException("Planner model timed out")
+                return withTimeoutOrNull(thinking.stepMs) { ask(model, body) } ?: throw IOException("Planner model timed out")
             } catch (e: IOException) {
                 last = e
+                restingUntil[model] = clock() + REST_MS
             }
         }
         throw last ?: IOException("No planner model")
@@ -89,5 +106,9 @@ class GeminiTextBrain(
                 result.fold(cont::resume, cont::resumeWithException)
             }
         })
+    }
+
+    private companion object {
+        const val REST_MS = 5 * 60_000L
     }
 }

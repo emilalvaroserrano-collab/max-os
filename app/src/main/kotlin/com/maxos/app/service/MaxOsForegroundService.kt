@@ -52,6 +52,8 @@ import com.maxos.app.storage.SecureApiKeyStore
 import com.maxos.app.storage.UsageStore
 import com.maxos.app.storage.routineStore
 import com.maxos.app.ui.MainActivity
+import com.maxos.app.voice.Voice
+import com.maxos.app.voice.VoiceStore
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 
@@ -107,8 +109,10 @@ class MaxOsForegroundService : LifecycleService() {
             fail("Microphone permission is required")
             return
         }
-        if (!goForeground(buildNotification())) return
-        val key = SecureApiKeyStore(this).get() ?: return fail("No API key saved")
+        val voice = VoiceStore(this).selectedNow()
+        if (!goForeground(buildNotification(voice))) return
+        val key = SecureApiKeyStore(this).get() ?: return fail("No service key saved")
+        VoiceStore.inSession.value = voice
         enterCallAudioMode()
         // Memories are personal: leave them out while the phone is locked, when anyone could be asking.
         val memory = MemoryStore.open(this).takeUnless { getSystemService(KeyguardManager::class.java).isDeviceLocked }
@@ -122,7 +126,8 @@ class MaxOsForegroundService : LifecycleService() {
             client,
             key,
             LiveConfig(
-                systemInstruction = systemInstruction(settings.controlMode == ControlMode.AUTONOMOUS, memory?.notes(), routineStore(this).all.map { it.name }),
+                voices = voice.providerVoiceIds,
+                systemInstruction = systemInstruction(voice, settings.controlMode == ControlMode.AUTONOMOUS, memory?.notes(), routineStore(this).all.map { it.name }),
                 functionDeclarations = ToolDeclarations.array
             ),
             lifecycleScope
@@ -131,7 +136,7 @@ class MaxOsForegroundService : LifecycleService() {
         lateinit var mgr: SessionManager
         val agent = AgentTools(
             guard = SafetyGuard.fromJson(resources.openRawResource(R.raw.safety_rules).bufferedReader().use { it.readText() }),
-            brain = GeminiTextBrain(client, key),
+            brain = GeminiTextBrain(client, key, style = { settings.thinkingStyle }),
             clock = SystemClock::elapsedRealtime,
             scope = lifecycleScope,
             state = AgentStateHolder.mutable,
@@ -158,6 +163,7 @@ class MaxOsForegroundService : LifecycleService() {
             opening = opening,
             onEnded = {
                 CameraFeed.sink = null
+                VoiceStore.inSession.value = null
                 agent.shutdown()
                 unregisterNetwork()
                 leaveCallAudioMode()
@@ -299,8 +305,8 @@ class MaxOsForegroundService : LifecycleService() {
         am.mode = previousAudioMode
     }
 
-    private fun buildNotification() = notification(
-        "Max OS is listening",
+    private fun buildNotification(voice: Voice) = notification(
+        "${voice.displayName} is listening",
         "Tap to open. The microphone is in use.",
         "Stop",
         stopIntent(this)
@@ -316,7 +322,7 @@ class MaxOsForegroundService : LifecycleService() {
     private fun notification(title: String, text: String, actionLabel: String, action: Intent): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Max OS session", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL_ID, "Conversation", NotificationManager.IMPORTANCE_LOW)
         )
         val open = PendingIntent.getActivity(
             this,
@@ -331,7 +337,8 @@ class MaxOsForegroundService : LifecycleService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(R.drawable.ic_stat_max)
+            .setColor(getColor(R.color.ember))
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(open)

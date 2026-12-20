@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -16,16 +15,15 @@ import java.util.Locale
 
 @Composable
 fun UsageScreen(today: Usage, month: Usage, onRemoveKey: () -> Unit, onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Usage", style = MaterialTheme.typography.headlineMedium)
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        ScreenHeader("Service key and usage", onBack)
         UsageBlock("Today", today)
         UsageBlock("This month", month)
         Text(
-            "Estimated from voice-session token counts. Background-task planning calls are not included; your Google bill is the real figure.",
+            "Estimated from voice-session token counts. Background-task planning calls are not included; your provider's bill is the real figure.",
             style = MaterialTheme.typography.bodySmall
         )
-        OutlinedButton(onClick = onRemoveKey) { Text("Remove API key") }
-        TextButton(onClick = onBack) { Text("Back") }
+        OutlinedButton(onClick = onRemoveKey) { Text("Remove service key") }
     }
 }
 

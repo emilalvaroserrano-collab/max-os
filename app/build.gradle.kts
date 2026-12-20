@@ -12,17 +12,42 @@ android {
         applicationId = "com.maxos.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 6
+        versionName = "0.5.0"
         // -Pabi=arm64-v8a builds a smaller APK for modern phones only.
         ndk { abiFilters += (findProperty("abi") as String?)?.let(::listOf) ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+    }
+
+    // The key lives outside the repo; scripts/build-release.sh supplies it. Without it, release builds are unsigned.
+    val keystore = providers.environmentVariable("MAXOS_KEYSTORE").orNull
+    signingConfigs {
+        if (keystore != null) {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = providers.environmentVariable("MAXOS_KEYSTORE_PASSWORD").get()
+                keyAlias = "maxos"
+                keyPassword = storePassword
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release")
         }
+        // The release code with the debug adb hooks, installable next to the real app, to test what R8 did.
+        create("staging") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".staging"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
+    }
+    sourceSets.getByName("staging") {
+        kotlin.directories += "src/debug/kotlin"
+        manifest.srcFile("src/debug/AndroidManifest.xml")
     }
 
     buildFeatures { compose = true }

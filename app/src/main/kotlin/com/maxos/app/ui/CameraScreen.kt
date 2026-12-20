@@ -49,7 +49,7 @@ import kotlinx.coroutines.delay
 
 /** What Max sees while the camera is on. Pictures go out only while this page is visible. */
 @Composable
-fun CameraScreen(caption: String, onClose: () -> Unit) {
+fun CameraScreen(name: String, caption: String, onClose: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
@@ -100,7 +100,7 @@ fun CameraScreen(caption: String, onClose: () -> Unit) {
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.5f)).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(caption.ifBlank { "Max can see this. Ask away." }, Modifier.fillMaxWidth(), color = Color.White, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            Text(caption.ifBlank { "$name can see this. Ask away." }, Modifier.fillMaxWidth(), color = Color.White, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             Row(Modifier.fillMaxWidth(), Arrangement.Center) { Button(onClick = onClose) { Text("Close camera") } }
         }
     }

@@ -56,6 +56,13 @@ class ConfirmationBroker(
         return transcripts.any { now - it.first <= windowMs && it.second.replace(" ", "").contains(t.replace(" ", "")) }
     }
 
+    /** True if the user asked to have something remembered in the last two minutes. */
+    @Synchronized
+    fun userAskedToRemember(): Boolean {
+        val now = clock()
+        return transcripts.any { now - it.first <= 120_000 && REMEMBER.containsMatchIn(it.second) }
+    }
+
     /** True while an unexpired question is open. No other action may run meanwhile. */
     @Synchronized
     fun hasPending(): Boolean {
@@ -104,6 +111,7 @@ class ConfirmationBroker(
     }
 
     private companion object {
+        val REMEMBER = Regex("remember|don'?t forget|keep in mind|take note|make a note|note that|save (that|this)|tandaan|alalahanin|itala|kalimutan")
         val YES = Regex("(^|\\W)(yes|yeah|yep|send it|go ahead|do it|oo|sige|tuloy)(\\W|$)")
         val NO = Regex("(^|\\W)(no|nope|hindi|huwag|wag|don't|dont|cancel|stop|wait|teka)(\\W|$)")
     }

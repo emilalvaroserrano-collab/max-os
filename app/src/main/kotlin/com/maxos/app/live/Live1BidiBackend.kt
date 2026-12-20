@@ -20,7 +20,7 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 
 /** A failure that retrying won't fix (bad key, rejected setup). */
-class FatalLiveException(message: String) : IOException(message)
+class FatalLiveException(message: String, val aboutVoice: Boolean = false) : IOException(message)
 
 /** Gemini Live 1 over the BidiGenerateContent WebSocket (§3). */
 class Live1BidiBackend(
@@ -39,7 +39,7 @@ class Live1BidiBackend(
         lateinit var socket: WebSocket
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            webSocket.send(WireCodec.setup(config, handle))
+            webSocket.send(WireCodec.setup(config, handle, config.voices[voiceIndex]))
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) = onFrame(this, text)
@@ -49,9 +49,12 @@ class Live1BidiBackend(
             webSocket.close(1000, null)
             val fatal = code == 1007 || code == 1008
             val error = when {
-                "quota" in reason -> FatalLiveException("Your Gemini API key has no quota left right now. Try again later, or check your plan in Google AI Studio.")
-                fatal -> FatalLiveException(reason.ifBlank { "Rejected by server ($code)" })
-                else -> IOException("Closed ($code) $reason")
+                "quota" in reason -> FatalLiveException("Your service key has no quota left right now. Try again later, or check your plan with the key's provider.")
+
+                // The server's own words can name the provider, so they aren't shown.
+                fatal -> FatalLiveException(if (KEY_PROBLEM.containsMatchIn(reason)) BAD_KEY else "The voice service refused the conversation ($code).", aboutVoice = "voice" in reason.lowercase())
+
+                else -> IOException("The voice service closed the connection ($code).")
             }
             dropped(this, error)
         }
@@ -59,8 +62,8 @@ class Live1BidiBackend(
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             val code = response?.code
             val err = when (code) {
-                400, 401, 403, 404 -> FatalLiveException("Gemini refused the connection (HTTP $code). Check the API key.")
-                else -> IOException(t.message ?: "Connection lost")
+                400, 401, 403, 404 -> FatalLiveException("$BAD_KEY (HTTP $code)")
+                else -> IOException("Can't reach the voice service. Check your internet connection.", t)
             }
             dropped(this, err)
         }
@@ -76,12 +79,25 @@ class Live1BidiBackend(
     @Volatile private var handle: String? = null
 
     @Volatile private var closed = false
+
+    @Volatile private var voiceIndex = 0
     private var recovery: Job? = null
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
     override suspend fun connect() {
-        val c = open()
+        val c = openWithAnyVoice()
         synchronized(lock) { current = c }
+    }
+
+    private suspend fun openWithAnyVoice(): Conn {
+        while (true) {
+            try {
+                return open()
+            } catch (e: FatalLiveException) {
+                if (!e.aboutVoice || voiceIndex == config.voices.lastIndex) throw e
+                voiceIndex++
+            }
+        }
     }
 
     private suspend fun open(): Conn {
@@ -90,7 +106,7 @@ class Live1BidiBackend(
         val request = Request.Builder().url(url).header("x-goog-api-key", apiKey).build()
         conn.socket = client.newWebSocket(request, conn)
         try {
-            withTimeoutOrNull(setupTimeoutMs) { conn.ready.await() } ?: throw IOException("Gemini did not answer")
+            withTimeoutOrNull(setupTimeoutMs) { conn.ready.await() } ?: throw IOException("The voice service did not answer")
         } catch (t: Throwable) {
             conn.socket.cancel()
             throw t
@@ -186,6 +202,8 @@ class Live1BidiBackend(
     }
 
     companion object {
+        private const val BAD_KEY = "The service key was refused. Check it in Settings."
+        private val KEY_PROBLEM = Regex("(?i)api.?key")
         const val URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
     }
 }

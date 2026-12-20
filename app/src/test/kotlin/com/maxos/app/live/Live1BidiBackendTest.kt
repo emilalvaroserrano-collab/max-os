@@ -111,4 +111,29 @@ class Live1BidiBackendTest {
         assertTrue(e is FatalLiveException)
         assertFalse(e!!.message!!.contains("test-key"))
     }
+
+    @Test fun unknownVoiceFallsBackToTheNextOne() = test {
+        server.enqueue(
+            MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    webSocket.close(1007, "Requested voice is not available")
+                }
+            }).build()
+        )
+        accept()
+        backend.connect()
+        assertTrue(received.receive().contains("\"voiceName\":\"Zephyr\""))
+    }
+
+    @Test fun refusalsDontRepeatTheServersWords() = test {
+        server.enqueue(
+            MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    webSocket.close(1008, "models/gemini-x is not found")
+                }
+            }).build()
+        )
+        val e = runCatching { backend.connect() }.exceptionOrNull()
+        assertFalse(e!!.message!!.contains("gemini"))
+    }
 }

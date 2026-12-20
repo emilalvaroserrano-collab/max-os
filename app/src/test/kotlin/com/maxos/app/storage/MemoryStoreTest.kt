@@ -8,8 +8,7 @@ import org.junit.Test
 
 class MemoryStoreTest {
     private val disk = HashMap<String, String?>()
-    private var time = 0L
-    private fun store() = MemoryStore(disk::get, disk::set) { time }
+    private fun store() = MemoryStore(disk::get, disk::set)
 
     @Test
     fun factsSurviveARestartAndCanBeForgotten() {
@@ -35,25 +34,40 @@ class MemoryStoreTest {
     }
 
     @Test
-    fun lastConversationIsCarriedIntoTheNextSession() {
-        store().beginSession()
-        store().addTurn(true, "Let's plan Cebu")
-        store().addTurn(false, "Beach first?")
-        assertEquals("User: Let's plan Cebu\nYou: Beach first?", store().currentTalk())
-        time = 2 * 3_600_000
-        store().beginSession()
-        assertEquals("", store().currentTalk())
-        assertTrue(store().notes()!!.contains("2 hours ago:\nUser: Let's plan Cebu"))
-        time = 8 * 86_400_000L
+    fun accountNumbersAreRefusedButPhoneNumbersAreFine() {
+        assertFalse(store().remember("My BDO account is 0012 3456 78"))
+        assertTrue(store().remember("Kim's number is 0917 555 1234"))
+    }
+
+    @Test
+    fun conversationsStayInMemoryOnly() {
+        disk["memory_previous"] = "old talk"
+        val m = store()
+        m.beginSession()
+        m.addTurn(true, "Let's plan Cebu")
+        m.addTurn(false, "Beach first?")
+        assertEquals("User: Let's plan Cebu\nYou: Beach first?", m.currentTalk())
+        assertTrue(disk.values.all { it == null })
         assertNull(store().notes())
+    }
+
+    @Test
+    fun aSessionGetsThe20NewestNotes() {
+        val m = store()
+        (1..25).forEach { m.remember("Note number $it.") }
+        val notes = m.notes()!!
+        assertTrue(notes.startsWith("Max notes:"))
+        assertFalse("number 5." in notes)
+        assertTrue("number 6." in notes && "number 25." in notes)
     }
 
     @Test
     fun switchedOffMemoryIsNeitherWrittenNorUsed() {
         store().remember("Likes tea.")
         store().enabled = false
-        store().addTurn(true, "hello")
-        assertEquals("", store().currentTalk())
+        val m = store()
+        m.addTurn(true, "hello")
+        assertEquals("", m.currentTalk())
         assertNull(store().notes())
         store().forgetEverything()
         assertTrue(store().facts.isEmpty())

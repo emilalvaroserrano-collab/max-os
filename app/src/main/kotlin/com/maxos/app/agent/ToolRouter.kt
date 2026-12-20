@@ -1,5 +1,6 @@
 package com.maxos.app.agent
 
+import com.maxos.app.access.SensitiveApps
 import com.maxos.app.coworkers.ScreenRead
 import com.maxos.app.skills.NeedsAccess
 import com.maxos.app.skills.Skill
@@ -147,7 +148,7 @@ class ToolRouter(
                 ToolResult.done("Goodbye.")
             }
 
-            "remember" -> remember(a.str("fact") ?: return missing("fact"))
+            "remember_note" -> remember(a.str("text") ?: return missing("text"))
 
             "forget" -> forget(a)
 
@@ -164,10 +165,15 @@ class ToolRouter(
         }
     }
 
-    private fun remember(fact: String): ToolResult {
+    /** Notes are saved only at the user's request, and never from a private screen. */
+    private suspend fun remember(text: String): ToolResult {
         val m = memory?.takeIf { it.enabled } ?: return memoryOff()
-        if (!m.remember(fact)) return ToolResult.blocked("Passwords, codes and card numbers are never saved.")
-        return ToolResult.done("Saved as [${m.facts.first { it.text.equals(m.clean(fact), ignoreCase = true) }.id}].")
+        if (MemoryStore.isSecret(text)) return ToolResult.blocked("Passwords, codes, card and account numbers are never saved.")
+        if (!broker.userAskedToRemember()) return ToolResult.blocked("Notes are saved only when the user asks. Don't save this.")
+        val screen = runCatching { phone.readScreen(false) }.getOrNull()
+        if (screen != null && (screen.secure || SensitiveApps.isSensitive(screen.packageName))) return ToolResult.blocked("Nothing is saved while a private screen is open.")
+        m.remember(text)
+        return ToolResult.done("Saved as [${m.facts.first { it.text.equals(m.clean(text), ignoreCase = true) }.id}].")
     }
 
     private fun forget(a: JsonObject): ToolResult {
@@ -177,10 +183,10 @@ class ToolRouter(
             return ToolResult.done("Everything was forgotten.")
         }
         val id = a.int("id") ?: return missing("id")
-        return if (m.forget(id)) ToolResult.done("Forgotten.") else ToolResult.failed("There is no fact [$id].")
+        return if (m.forget(id)) ToolResult.done("Forgotten.") else ToolResult.failed("There is no note [$id].")
     }
 
-    private fun memoryOff() = ToolResult.failed("Memory is turned off in Max OS settings.")
+    private fun memoryOff() = ToolResult.failed("Max notes are turned off in Settings.")
 
     private suspend fun checkThenAct(call: ToolCall): ToolResult {
         val a = call.args
@@ -347,12 +353,12 @@ class ToolRouter(
             "look_at_screen",
             "end_session",
             "confirm_action",
-            "remember",
+            "remember_note",
             "forget"
         )
 
         /** Work without access to the screen. */
-        val OFF_SCREEN = setOf("end_session", "confirm_action", "remember", "forget") + SKILLS
+        val OFF_SCREEN = setOf("end_session", "confirm_action", "remember_note", "forget") + SKILLS
     }
 }
 

@@ -146,12 +146,19 @@ class ToolRouterTest {
         val disk = HashMap<String, String?>()
         val memory = com.maxos.app.storage.MemoryStore(disk::get, disk::set)
         val clock = { testScheduler.currentTime }
-        val r = ToolRouter(phone, realGuard(), ConfirmationBroker(clock), Ledger(clock), backgroundScope, memory = memory)
-        assertEquals("Saved as [1].", r.execute(call("remember", """{"fact":"Sister is  Ana"}""")).summary)
-        assertEquals(ToolStatus.BLOCKED, r.execute(call("remember", """{"fact":"PIN is 1234"}""")).status)
+        val broker = ConfirmationBroker(clock)
+        val r = ToolRouter(phone, realGuard(), broker, Ledger(clock), backgroundScope, memory = memory)
+        val note = call("remember_note", """{"text":"Sister is  Ana"}""")
+        assertEquals("not asked for", ToolStatus.BLOCKED, r.execute(note).status)
+        broker.noteUserTranscript("Max, remember that my sister is Ana")
+        phone.pkg = "com.bdo.bank"
+        assertEquals("private screen", ToolStatus.BLOCKED, r.execute(note).status)
+        phone.pkg = "com.example"
+        assertEquals("Saved as [1].", r.execute(note).summary)
+        assertEquals(ToolStatus.BLOCKED, r.execute(call("remember_note", """{"text":"PIN is 1234"}""")).status)
         assertEquals(ToolStatus.DONE, r.execute(call("forget", """{"id":1}""")).status)
         assertTrue(memory.facts.isEmpty())
         memory.enabled = false
-        assertEquals(ToolStatus.FAILED, r.execute(call("remember", """{"fact":"Likes tea"}""")).status)
+        assertEquals(ToolStatus.FAILED, r.execute(call("remember_note", """{"text":"Likes tea"}""")).status)
     }
 }

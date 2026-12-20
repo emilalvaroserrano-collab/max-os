@@ -21,6 +21,11 @@ class MaxOsAccessibilityService : AccessibilityService() {
         private set
     private var overlay: OrbOverlay? = null
 
+    /** Name of the app on screen; null on the home screen. */
+    @Volatile
+    var currentApp: String? = null
+        private set
+
     override fun onServiceConnected() {
         controller = AccessibilityPhoneController(this, settle)
         snapshot = ScreenSnapshot(this, controller)
@@ -36,15 +41,26 @@ class MaxOsAccessibilityService : AccessibilityService() {
         // Our own orb animates constantly; it must not look like screen activity.
         if (event == null || event.packageName == packageName) return
         if (event.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) settle.onEvent()
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) noteApp(event.packageName?.toString())
         TeachRecorder.active?.let { record(it, event) }
     }
+
+    private fun noteApp(pkg: String?) {
+        if (pkg == homePackage()) {
+            currentApp = null
+        } else if (pkg != null && packageManager.getLaunchIntentForPackage(pkg) != null) {
+            currentApp = appLabel(pkg)
+        }
+    }
+
+    private fun homePackage() = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
+    private fun appLabel(pkg: String) = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
 
     /** The user is showing Max a task: note what they tapped and typed. */
     private fun record(recorder: TeachRecorder, e: AccessibilityEvent) {
         val pkg = e.packageName?.toString() ?: return
-        val home = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
-        if (pkg == home || packageManager.getLaunchIntentForPackage(pkg) == null) return
-        val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+        if (pkg == homePackage() || packageManager.getLaunchIntentForPackage(pkg) == null) return
+        val app = appLabel(pkg)
         val gesture = when {
             SensitiveApps.isSensitive(pkg) -> Gesture(app, Gesture.Kind.PRIVATE)
             e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> Gesture(app, Gesture.Kind.TAP)

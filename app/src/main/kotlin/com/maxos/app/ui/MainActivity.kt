@@ -1,31 +1,36 @@
 package com.maxos.app.ui
 
 import android.Manifest
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.window.SplashScreenView
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
@@ -33,6 +38,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.maxos.app.access.MaxOsAccessibilityService
 import com.maxos.app.core.AgentStateHolder
 import com.maxos.app.service.MaxOsForegroundService
@@ -41,15 +47,19 @@ import com.maxos.app.storage.ControlMode
 import com.maxos.app.storage.MemoryStore
 import com.maxos.app.storage.SecureApiKeyStore
 import com.maxos.app.storage.UsageStore
+import com.maxos.app.voice.Voice
+import com.maxos.app.voice.VoiceStore
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        volumeControlStream = AudioManager.STREAM_VOICE_CALL
+        val bars = SystemBarStyle.dark(Color.TRANSPARENT)
+        enableEdgeToEdge(bars, bars)
+        if (Build.VERSION.SDK_INT >= 31) splashScreen.setOnExitAnimationListener(::shrinkIntoOrb)
         val keys = SecureApiKeyStore(this)
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            MaxTheme {
                 Surface(Modifier.fillMaxSize()) { Box(Modifier.systemBarsPadding()) { Root(keys) } }
             }
         }
@@ -63,11 +73,20 @@ class MainActivity : ComponentActivity() {
         val state by AgentStateHolder.state.collectAsStateWithLifecycle()
 
         val phone by MaxOsAccessibilityService.instance.collectAsStateWithLifecycle()
-        var showUsage by remember { mutableStateOf(false) }
         val usage = remember { UsageStore(this) }
 
         val settings = remember { AgentSettings(this) }
-        var showSettings by remember { mutableStateOf(false) }
+        var page by rememberSaveable { mutableStateOf(Page.HOME) }
+        val settingsScroll = rememberScrollState()
+        val voices = remember { VoiceStore(this) }
+        val voice by voices.current.collectAsStateWithLifecycle(remember { voices.currentNow() })
+        val picked by voices.selected.collectAsStateWithLifecycle(remember { voices.selectedNow() })
+        val pickVoice: (Voice) -> Unit = { lifecycleScope.launch { voices.select(it) } }
+        var thinking by remember { mutableStateOf(settings.thinkingStyle) }
+        var onboarded by remember { mutableStateOf(settings.onboarded) }
+        var disclosed by rememberSaveable { mutableStateOf(false) }
+        // The volume buttons follow whatever is audible: the call-style session, or voice samples.
+        LaunchedEffect(state.active) { volumeControlStream = if (state.active) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC }
         var controlMode by remember { mutableStateOf(settings.controlMode) }
         val memory = remember { MemoryStore.open(this) }
         var wakeWordOn by remember { mutableStateOf(settings.wakeWord) }
@@ -102,8 +121,20 @@ class MainActivity : ComponentActivity() {
         }
 
         val settingsPage = @Composable {
-            BackHandler { showSettings = false }
+            BackHandler { page = Page.HOME }
             SettingsScreen(
+                scroll = settingsScroll,
+                voice = picked,
+                sessionActive = state.active,
+                onVoiceChange = pickVoice,
+                thinkingStyle = thinking,
+                onThinkingStyleChange = {
+                    settings.thinkingStyle = it
+                    thinking = it
+                },
+                hasKey = hasKey,
+                onOpenNotes = { page = Page.NOTES },
+                onOpenAbout = { page = Page.ABOUT },
                 controlMode = controlMode,
                 onControlModeChange = {
                     settings.controlMode = it
@@ -112,7 +143,7 @@ class MainActivity : ComponentActivity() {
                 },
                 wakeWordOn = wakeWordOn,
                 onWakeWordChange = setWakeWord,
-                memory = memory,
+                noteCount = memory.facts.size,
                 voiceGain = voiceGain,
                 onVoiceGainChange = {
                     settings.voiceGain = it
@@ -124,17 +155,27 @@ class MainActivity : ComponentActivity() {
                 onRequestPermissions = requestPermissions,
                 onOpenAppSettings = ::openAppInfo,
                 onOpenAccessibilitySettings = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
-                onOpenUsage = { showUsage = true },
-                onBack = { showSettings = false }
+                onOpenUsage = { page = Page.USAGE },
+                onBack = { page = Page.HOME }
             )
         }
 
         if (state.camera) {
             val close = { AgentStateHolder.update { it.copy(camera = false) } }
             BackHandler { close() }
-            CameraScreen(state.captions.joinToString(" "), close)
-        } else if (showUsage) {
-            BackHandler { showUsage = false }
+            CameraScreen(voice.displayName, state.captions.joinToString(" "), close)
+        } else if (!onboarded) {
+            if (!disclosed) {
+                DisclosureScreen { disclosed = true }
+            } else {
+                BackHandler { disclosed = false }
+                PickVoiceScreen(picked, state.active, pickVoice) {
+                    settings.onboarded = true
+                    onboarded = true
+                }
+            }
+        } else if (page == Page.USAGE) {
+            BackHandler { page = Page.SETTINGS }
             UsageScreen(
                 today = usage.today(),
                 month = usage.month(),
@@ -142,12 +183,20 @@ class MainActivity : ComponentActivity() {
                     MaxOsForegroundService.stop(this)
                     keys.clear()
                     hasKey = false
-                    showUsage = false
-                    showSettings = false
+                    page = Page.HOME
                 },
-                onBack = { showUsage = false }
+                onBack = { page = Page.SETTINGS }
             )
-        } else if (showSettings) {
+        } else if (page == Page.NOTES) {
+            BackHandler { page = Page.SETTINGS }
+            NotesScreen(memory) { page = Page.SETTINGS }
+        } else if (page == Page.ABOUT) {
+            BackHandler { page = Page.SETTINGS }
+            AboutScreen({ page = Page.LEGAL }) { page = Page.SETTINGS }
+        } else if (page == Page.LEGAL) {
+            BackHandler { page = Page.ABOUT }
+            LegalScreen { page = Page.ABOUT }
+        } else if (page == Page.SETTINGS) {
             settingsPage()
         } else if (!(hasKey && hasMic && hasNotif)) {
             SetupScreen(
@@ -159,10 +208,11 @@ class MainActivity : ComponentActivity() {
                     hasKey = true
                 },
                 onRequestPermissions = requestPermissions,
-                onOpenSettings = { showSettings = true }
+                onOpenSettings = { page = Page.SETTINGS }
             )
         } else {
             OrbScreen(
+                name = voice.displayName,
                 state = state,
                 onOrbTap = {
                     if (state.active) {
@@ -178,7 +228,7 @@ class MainActivity : ComponentActivity() {
                 phoneControlOn = phone != null,
                 wakeWordOn = wakeWordOn,
                 onWakeWordOn = { setWakeWord(true) },
-                onOpenSettings = { showSettings = true },
+                onOpenSettings = { page = Page.SETTINGS },
                 onChangeKey = {
                     AgentStateHolder.reset()
                     keys.clear()
@@ -188,8 +238,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** The splash orb shrinks into the one on Home, unless animations are off. */
+    @RequiresApi(31)
+    private fun shrinkIntoOrb(splash: SplashScreenView) {
+        val icon = splash.iconView
+        if (icon == null || !ValueAnimator.areAnimatorsEnabled()) return splash.remove()
+        val at = IntArray(2).also(icon::getLocationInWindow)
+        val target = HomeOrb.center
+        icon.animate().setDuration(300).scaleX(0f).scaleY(0f)
+            .translationXBy(target?.let { it.x - at[0] - icon.width / 2f } ?: 0f)
+            .translationYBy(target?.let { it.y - at[1] - icon.height / 2f } ?: 0f)
+            .withEndAction(splash::remove)
+        splash.background?.mutate()?.let { ObjectAnimator.ofInt(it, "alpha", 255, 0).setDuration(300).start() }
+    }
+
     private fun openAppInfo() = startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 
     private fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
     private fun notificationsGranted() = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)
 }
+
+private enum class Page { HOME, SETTINGS, USAGE, NOTES, ABOUT, LEGAL }

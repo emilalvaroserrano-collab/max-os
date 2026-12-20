@@ -13,7 +13,7 @@ Max OS is an Android voice agent (`com.maxos.app`) that operates the phone throu
 - CI (`.github/workflows/ci.yml`) runs that verification on Ubuntu: Temurin JDK 21, `platforms;android-37.2` installed via sdkmanager, then the Gradle line above, uploading `app/build/outputs/apk/debug/app-debug.apk`. Gradle wrapper 9.9.4; daemon JVM toolchain pinned to Java 25 in `gradle/gradle-daemon-jvm.properties` (auto-provisioned). Build needs JDK 21 and Android SDK platform 37.2 locally too.
 - No instrumented (`androidTest`) suite exists; device/emulator work is manual (`README.md` Run section) or via the debug `ToolReceiver` broadcast.
 - Dependencies belong in `gradle/libs.versions.toml` (version catalog), not hardcoded in `app/build.gradle.kts`. `local.properties` is gitignored (local Android SDK path).
-- App config: minSdk 26, targetSdk 35, compileSdk 37; release build has R8 minification enabled.
+- App config: minSdk 26, targetSdk 35, compileSdk 37; release build has R8 minification enabled. Signed releases: `scripts/build-release.sh` (key and password live outside the repo, see `README.md`); `staging` is the release code with the debug hooks, for testing R8 output. Bump `versionCode` for every release.
 
 ## Current state
 
@@ -31,6 +31,9 @@ Max OS is an Android voice agent (`com.maxos.app`) that operates the phone throu
 - `skills/` holds tools that use Android APIs (calendar, calls, SMS, routines, notifications, reminders, live viewing). Each `Skill.prepare` returns a `Step`; return `Step.Ask` for anything that reaches other people so `ToolRouter.runSkill` can hold it, and throw `NeedsAccess` when a permission is missing. Notification and calendar text is untrusted data; mask codes with `hideCodes` before it leaves the phone.
 - `access/` owns phone control: `MaxOsAccessibilityService` + `NodeAdapter` feed `ScreenFormatter`, `AccessibilityPhoneController`/`LivePhone` implement `agent/PhoneController`, `ScreenSnapshot` is on-demand with `SensitiveApps` refusals. `overlay/OrbOverlay` is the always-visible orb as `TYPE_ACCESSIBILITY_OVERLAY`.
 - `agent/SafetyGuard` evaluates `res/raw/safety_rules.json` (block wins over hold). `agent/ConfirmationBroker` is the security boundary: `confirm_action` passes only if the app's own recent user transcript contains an explicit yes, and `approveTap` holds also require the on-screen Approve tap; never trust the model-supplied `user_words`. Confirmations expire after 30 s.
+- `voice/Voice` is the only place for voice names, provider voice IDs, personas and samples; `VoiceStore` keeps the choice (a running session keeps the voice it started with). `live/SystemInstruction` builds the instruction from base + persona + notes.
+- `storage/MemoryStore` holds Max notes. Save only on the user's explicit request (`ConfirmationBroker.userAskedToRemember`), never secrets, never conversations.
+- `ui/` uses `MaxTheme`, `Brand` (wordmark, mark) and `Parts`. White-label rule: no "Gemini", "Google" or "API key" in anything the user sees, except the disclosure, legal and accessibility strings, which must name the provider (`BrandTest`).
 - `storage/SecureApiKeyStore` keeps the Gemini key in Keystore-backed `EncryptedSharedPreferences`; send it only as the `x-goog-api-key` header, never in URLs/logs. `agent/Ledger` stores redacted args (name + length only) and usage/cost estimates; preserve redaction when adding tools.
 
 ## Conventions & gotchas

@@ -29,6 +29,9 @@ interface SessionTools {
     val busy: Boolean
     val lastTask: String?
 
+    /** Name of the app being operated right now, or null. */
+    val workingIn: String? get() = null
+
     /** Recent words of this session, or empty. */
     val talkSoFar: String get() = ""
 }
@@ -119,6 +122,7 @@ class SessionManager(
             while (isActive) {
                 state.update { s ->
                     s.copy(
+                        workingIn = tools?.workingIn,
                         level = when {
                             s.phase == AgentPhase.Speaking -> audio.speakerLevel.value
                             s.muted -> 0f

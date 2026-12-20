@@ -12,6 +12,13 @@ enum class ControlMode {
     AUTONOMOUS
 }
 
+/** How hard the planner thinks about each step of a longer phone task. */
+enum class ThinkingStyle(val label: String, val detail: String, val level: String, val stepMs: Long) {
+    QUICK("Quick", "Fastest. Good for everyday tasks.", "low", 12_000),
+    BALANCED("Balanced", "A little slower, better with tricky screens.", "medium", 20_000),
+    DEEP("Deep", "Slowest and most careful. Uses more quota.", "high", 35_000)
+}
+
 /** User-facing agent configuration. Plain preferences: no secrets are stored here. */
 class AgentSettings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -23,6 +30,19 @@ class AgentSettings(context: Context) {
         }
 
     val approvalRequired: Boolean get() = controlMode == ControlMode.APPROVAL
+
+    var thinkingStyle: ThinkingStyle
+        get() = ThinkingStyle.entries.firstOrNull { it.name == prefs.getString(KEY_THINKING, null) } ?: ThinkingStyle.QUICK
+        set(value) {
+            prefs.edit().putString(KEY_THINKING, value.name).apply()
+        }
+
+    /** The user has read the privacy disclosure and picked a voice. */
+    var onboarded: Boolean
+        get() = prefs.getBoolean(KEY_ONBOARDED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_ONBOARDED, value).apply()
+        }
 
     /** Listen for "Hey Max" while no session is running. Off until the user turns it on. */
     var wakeWord: Boolean
@@ -47,6 +67,8 @@ class AgentSettings(context: Context) {
 
     private companion object {
         const val FILE = "agent_settings"
+        const val KEY_THINKING = "thinking_style"
+        const val KEY_ONBOARDED = "onboarded"
         const val KEY_WAKE = "wake_word"
         const val KEY_HIDDEN = "hidden_apps"
         const val KEY_GAIN = "voice_gain"

@@ -275,19 +275,23 @@ How you work:
 - [ ] `Live1InteractionsBackend` (optional) and `DuplexBackend` (experimental) behind `LiveBackend`.
 - [x] Live screen and camera viewing (`watch`).
 - [ ] Battery/thermal 30-min test; latency metrics; edge cases (rotation, keyboard over nodes, split-screen, calls, BT, network loss, revoked accessibility).
-- [x] R8 release build (unsigned).
-- [ ] Release signing, privacy text, ADRs.
+- [x] R8 release build.
+- [x] Release signing (`scripts/build-release.sh`) and privacy text.
+- [ ] ADRs.
 - [x] Settings page: approval layer vs full control (hard blocks stay on in both), voice loudness, permissions and guided accessibility setup. Voice plays on the loudspeaker or a connected headset, never the earpiece.
 - [x] Wake word ("Hey Max", "Hey Maxie", "Maxie", and "Max" at the start of a sentence), off by default. Runs offline with sherpa-onnx 2.0.4 and its gigaspeech 3.3M keyword model (`assets/wake`); the words said while connecting are kept and sent. Mic foreground services can't start at boot, so the app must be opened once after a restart. **Not tested with a real voice on a phone, nor for battery use.**
-- [x] Memory (`MemoryStore`, encrypted, on device): long-term facts via `remember`/`forget`, plus the current and previous conversation. Secrets are refused, notes are framed as data and never as permission, and nothing is used while the phone is locked.
-- [x] Personality and language rules (`SystemInstruction.kt`, which supersedes the §6 text): English or Taglish unless the user explicitly asks for another language.
+- [x] Max notes (`MemoryStore`, encrypted, on device): saved only through `remember_note` after the user said "remember…", or typed under Settings › Max remembers. Passwords, codes, card and account numbers, and anything said while a private screen is open are refused in code. The 20 newest go into a session, framed as data and never as permission; none while the phone is locked. Conversations are kept in memory only, never saved.
+- [x] Five voices (`voice/Voice.kt`: Zeus, Achilles, Morpheus, Kiara, Sapphire), each with its own voice ID, persona and bundled sample. The assistant goes by the chosen voice's name. If the live model refuses a voice, the backup and then "Fola" are tried. **The five voice IDs are not yet confirmed on `gemini-live-1` (no quota).**
+- [x] Personality and language rules (`SystemInstruction.kt`: base + persona + working rules + notes, which supersedes the §6 text): English or Taglish unless the user explicitly asks for another language.
+- [x] White-label: the UI never names the model or provider, except the privacy disclosure, Privacy & legal and the accessibility description, which must (`BrandTest`).
+- [x] Max OS look: `MaxTheme`, Ember Orb icon (adaptive, themed, notification), splash, wordmark.
+- [x] Thinking style (Quick/Balanced/Deep) sets how hard the Operator's planner thinks. The live voice stays at minimal: higher levels made it stop calling tools.
 - [x] Skills (`skills/`), tools that use Android APIs instead of the screen. All go through `ToolRouter.runSkill`: anything that reaches other people is held for approval; in full control it runs at once, except messages or calls to numbers that are neither a contact nor spoken by the user, and texts containing codes. Refused while the phone is locked (alarms excepted).
   - Direct: calendar, contacts, calls, SMS, alarms/timers, directions. **Not tested: a real SMS, call or calendar write.**
   - Routines: described, or shown once (`TeachRecorder`; passwords and private apps are never recorded).
   - Notifications: read, rank, reply. Sign-in codes are masked on the phone; banking apps and apps the user switched off are never read.
   - Reminders: by time, or on arriving/leaving a saved place; `act` ones start a session by themselves if the wake word is on, otherwise from the notification. **Place reminders not tested outdoors.**
   - Live camera and screen (`watch`).
-- [ ] Voice and model as user settings (currently defaults in `LiveConfig`).
 - [ ] Replace deprecated `EncryptedSharedPreferences`.
 
 ---

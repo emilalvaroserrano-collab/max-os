@@ -1,23 +1,28 @@
 package com.maxos.app.ui
 
 import android.os.Build
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,21 +32,35 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.maxos.app.R
 import com.maxos.app.audio.AudioEngine
 import com.maxos.app.storage.ControlMode
-import com.maxos.app.storage.MemoryStore
+import com.maxos.app.storage.ThinkingStyle
+import com.maxos.app.voice.Voice
 import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
+    scroll: ScrollState,
+    voice: Voice,
+    sessionActive: Boolean,
+    onVoiceChange: (Voice) -> Unit,
+    thinkingStyle: ThinkingStyle,
+    onThinkingStyleChange: (ThinkingStyle) -> Unit,
+    hasKey: Boolean,
+    onOpenNotes: () -> Unit,
+    onOpenAbout: () -> Unit,
     controlMode: ControlMode,
     onControlModeChange: (ControlMode) -> Unit,
     wakeWordOn: Boolean,
     onWakeWordChange: (Boolean) -> Unit,
-    memory: MemoryStore,
+    noteCount: Int,
     voiceGain: Float,
     onVoiceGainChange: (Float) -> Unit,
     hasMic: Boolean,
@@ -59,7 +78,7 @@ fun SettingsScreen(
     if (confirmAutonomous) {
         AlertDialog(
             onDismissRequest = { confirmAutonomous = false },
-            title = { Text("Give Max full control?") },
+            title = { Text("Give ${voice.displayName} full control?") },
             text = {
                 Text(
                     "Max will call people, send messages, make payments, delete things and type passwords without asking first. A misread screen or a trick message could cause a mistake. " +
@@ -83,120 +102,126 @@ fun SettingsScreen(
     }
 
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Text("Settings", style = MaterialTheme.typography.headlineMedium)
-            TextButton(onClick = onBack) { Text("Done") }
+        ScreenHeader("Settings", onBack)
+
+        Section("Voice & language") {
+            VoicePicker(voice, sessionActive, onVoiceChange)
+            Text("Loudness", style = MaterialTheme.typography.bodyLarge)
+            Slider(
+                value = voiceGain,
+                onValueChange = onVoiceGainChange,
+                valueRange = 1f..AudioEngine.MAX_GAIN,
+                modifier = Modifier.semantics { contentDescription = "Voice loudness" }
+            )
+            Note("${(voiceGain * 100).roundToInt()}% of normal, through the loudspeaker or your headset. Very high settings can sound rough.")
+            SwitchRow("\"Hey Max\"", wakeWordOn, onWakeWordChange)
+            Note(
+                "Say \"Hey Max\" or \"Hey Maxie\" to start talking, even from another app. Just \"Max\" works too, at the start of a sentence. " +
+                    "The name is recognized on this phone; nothing is sent anywhere until then. It keeps the microphone on and uses some battery. " +
+                    "After restarting the phone, open Max once to turn it back on."
+            )
         }
 
-        Text("Agent control", style = MaterialTheme.typography.titleMedium)
-        ControlOption(
-            title = "Approval layer (recommended)",
-            description = "Max asks before calling, sending messages, making payments, deleting things, changing account settings or typing passwords. Payments also need an on-screen Approve tap.",
-            selected = controlMode == ControlMode.APPROVAL,
-            onClick = { onControlModeChange(ControlMode.APPROVAL) }
-        )
-        ControlOption(
-            title = "Full control / autonomous",
-            description = "Max acts without asking. Use this when you trust the current task and want it to run end to end.",
-            selected = controlMode == ControlMode.AUTONOMOUS,
-            onClick = { if (controlMode != ControlMode.AUTONOMOUS) confirmAutonomous = true }
-        )
-        Text(
-            "Hard blocks always stay on, even in full control: accessibility and permission changes, Max OS settings, " +
-                "blind taps on protected screens, and secrets the model invented.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Section("Thinking") { ThinkingPicker(thinkingStyle, onThinkingStyleChange) }
 
-        HorizontalDivider()
-        SwitchRow("Wake word", wakeWordOn, onWakeWordChange)
-        Text(
-            "Say \"Hey Max\" or \"Hey Maxie\" to start talking, even from another app. Just \"Max\" works too, at the start of a sentence. " +
-                "This happens on your phone; nothing is sent to Google until it hears the name. " +
-                "This keeps the microphone on and uses some battery. After restarting the phone, open Max OS once to turn it back on.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Section("Max remembers") {
+            LinkRow("Notes", if (noteCount == 0) "None yet" else "$noteCount", onOpenNotes)
+        }
 
-        HorizontalDivider()
-        MemorySection(memory)
-
-        HorizontalDivider()
-        Text("Voice loudness", style = MaterialTheme.typography.titleMedium)
-        Slider(
-            value = voiceGain,
-            onValueChange = onVoiceGainChange,
-            valueRange = 1f..AudioEngine.MAX_GAIN,
-            modifier = Modifier.semantics { contentDescription = "Voice loudness" }
-        )
-        Text(
-            "${(voiceGain * 100).roundToInt()}% of normal. Max uses the loudspeaker, or your headset when one is connected. " +
-                "The phone's volume buttons also work during a session. Very high settings can sound rough.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        HorizontalDivider()
-        Text("Permissions", style = MaterialTheme.typography.titleMedium)
-        PermissionRow(
-            name = "Microphone",
-            granted = hasMic,
-            detail = "Used during a session, and for the wake word if that's on.",
-            onGrant = onRequestPermissions
-        )
-        PermissionRow(
-            name = "Notifications",
-            granted = hasNotifications,
-            detail = "Shows the ongoing session notification and Stop action.",
-            onGrant = onRequestPermissions
-        )
-        Text(
-            "If the system stops showing the permission prompt, open App info and allow Microphone and Notifications there.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        OutlinedButton(onClick = onOpenAppSettings) { Text("Open App info") }
-
-        HorizontalDivider()
-        ConnectionsSection(onOpenAppSettings)
-
-        HorizontalDivider()
-        Text("Phone control: ${if (phoneControlOn) "on ✓" else "off"}", style = MaterialTheme.typography.titleMedium)
-        if (phoneControlOn) {
-            Text("Max can read the screen and tap, type and scroll while you talk.", style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton(onClick = onOpenAccessibilitySettings) { Text("Open Accessibility settings") }
-        } else {
-            Text("Follow these steps once. This page updates by itself when it's on.", style = MaterialTheme.typography.bodyMedium)
-            GuideStep(
-                number = 1,
-                text = "Open Accessibility. Find Max OS, usually under \"Downloaded apps\" or \"Installed apps\", and tap it.",
-                button = "Open Accessibility settings",
-                onClick = onOpenAccessibilitySettings
+        Section("Safety") {
+            ControlOption(
+                title = "Ask me first (recommended)",
+                description = "Max asks before calling, sending messages, making payments, deleting things, changing account settings or typing passwords. Payments also need an on-screen Approve tap.",
+                selected = controlMode == ControlMode.APPROVAL,
+                onClick = { onControlModeChange(ControlMode.APPROVAL) }
             )
-            GuideStep(number = 2, text = "Turn the Max OS switch on, then tap Allow. If it worked, you're done.")
-            if (Build.VERSION.SDK_INT >= 33) {
+            ControlOption(
+                title = "Full control",
+                description = "Max acts without asking. Use this when you trust the current task and want it to run end to end.",
+                selected = controlMode == ControlMode.AUTONOMOUS,
+                onClick = { if (controlMode != ControlMode.AUTONOMOUS) confirmAutonomous = true }
+            )
+            Note(
+                "Some things stay blocked even in full control: accessibility and permission changes, Max's own settings, " +
+                    "blind taps on protected screens, and made-up passwords."
+            )
+        }
+
+        Section("Phone control") {
+            Text(if (phoneControlOn) "On" else "Off", style = MaterialTheme.typography.titleMedium, color = if (phoneControlOn) MaxColors.ember else MaxColors.text)
+            if (phoneControlOn) {
+                Note("Max can read the screen and tap, type and scroll while you talk.")
+                OutlinedButton(onClick = onOpenAccessibilitySettings) { Text("Open Accessibility settings") }
+            } else {
+                Note("Follow these steps once. This page updates by itself when it's on.")
                 GuideStep(
-                    number = 3,
-                    text = "Only if Android says \"Restricted setting\": close that message, open App info, tap ⋮ in the top corner, " +
-                        "choose \"Allow restricted settings\", then repeat steps 1 and 2. The ⋮ option appears only after you've tried step 2.",
-                    button = "Open App info",
-                    onClick = onOpenAppSettings
+                    number = 1,
+                    text = "Open Accessibility. Find Max OS, usually under \"Downloaded apps\" or \"Installed apps\", and tap it.",
+                    button = "Open Accessibility settings",
+                    onClick = onOpenAccessibilitySettings
                 )
+                GuideStep(number = 2, text = "Turn the Max OS switch on, then tap Allow. If it worked, you're done.")
+                if (Build.VERSION.SDK_INT >= 33) {
+                    GuideStep(
+                        number = 3,
+                        text = "Only if Android says \"Restricted setting\": close that message, open App info, tap ⋮ in the top corner, " +
+                            "choose \"Allow restricted settings\", then repeat steps 1 and 2. The ⋮ option appears only after you've tried step 2.",
+                        button = "Open App info",
+                        onClick = onOpenAppSettings
+                    )
+                }
             }
         }
 
-        HorizontalDivider()
-        Text("Usage and API key", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "See today's and this month's estimated cost, or remove the API key from this device.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        OutlinedButton(onClick = onOpenUsage) { Text("Open usage and API key") }
+        Section("Permissions") {
+            PermissionRow("Microphone", hasMic, "Used during a conversation, and for \"Hey Max\" if that's on.", onRequestPermissions)
+            PermissionRow("Notifications", hasNotifications, "Shows when a conversation is running, with a Stop button.", onRequestPermissions)
+            if (!hasMic || !hasNotifications) {
+                Note("If Android stops asking, open App info and allow them there.")
+                OutlinedButton(onClick = onOpenAppSettings) { Text("Open App info") }
+            }
+        }
+
+        ConnectionsSection(onOpenAppSettings)
+
+        Section("Account") {
+            LinkRow("Service key", if (hasKey) "Saved on this phone" else "Not set", onOpenUsage)
+            LinkRow("Usage", "", onOpenUsage)
+        }
+
+        Section("About") { LinkRow("About Max OS", "", onOpenAbout) }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ThinkingPicker(style: ThinkingStyle, onChange: (ThinkingStyle) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(open, { open = it }) {
+        DropdownAnchor("Thinking style", style.label, Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable))
+        ExposedDropdownMenu(open, { open = false }, shape = CardShape, containerColor = MaxColors.menu, border = Hairline) {
+            ThinkingStyle.entries.forEach { t ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(t.label, style = MaterialTheme.typography.titleMedium)
+                            Note(t.detail)
+                        }
+                    },
+                    onClick = {
+                        onChange(t)
+                        open = false
+                    },
+                    modifier = Modifier.heightIn(min = 64.dp).semantics { selected = t == style },
+                    trailingIcon = { if (t == style) Icon(painterResource(R.drawable.ic_check), null, tint = MaxColors.ember) }
+                )
+            }
+        }
+    }
+    Note("How carefully Max plans longer phone tasks. Talking always stays quick.")
 }
 
 @Composable
@@ -235,11 +260,11 @@ private fun PermissionRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("$name: ${if (granted) "granted ✓" else "needed"}", style = MaterialTheme.typography.titleSmall)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (granted) "$name: on" else name, style = MaterialTheme.typography.titleSmall)
+            Note(detail)
         }
         if (!granted) {
-            Button(onClick = onGrant) { Text("Grant") }
+            Button(onClick = onGrant) { Text("Allow") }
         }
     }
 }
@@ -255,60 +280,11 @@ private fun GuideStep(number: Int, text: String, button: String? = null, onClick
     }
 }
 
+@Preview(heightDp = 1800)
 @Composable
-private fun SwitchRow(title: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Switch(checked = on, onCheckedChange = onChange, modifier = Modifier.semantics { contentDescription = title })
-    }
-}
-
-@Composable
-private fun MemorySection(memory: MemoryStore) {
-    var on by remember { mutableStateOf(memory.enabled) }
-    var facts by remember { mutableStateOf(memory.facts) }
-    var confirmClear by remember { mutableStateOf(false) }
-
-    SwitchRow("Memory", on) {
-        memory.enabled = it
-        on = it
-    }
-    Text(
-        "Max remembers facts you share and your last conversation. It's stored encrypted on this phone and sent to Gemini when you talk, " +
-            "so Max can use it. Passwords, codes and card numbers are left out. While the phone is locked, Max doesn't use it.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+private fun SettingsPreview() = MaxTheme {
+    SettingsScreen(
+        ScrollState(0), Voice.SAPPHIRE, false, {}, ThinkingStyle.QUICK, {}, true, {}, {}, ControlMode.APPROVAL, {}, true, {}, 3, 1.5f, {},
+        true, true, true, {}, {}, {}, {}, {}
     )
-    if (facts.isEmpty()) {
-        Text("Nothing saved yet. Try \"Max, remember that I like window seats.\"", style = MaterialTheme.typography.bodyMedium)
-    }
-    facts.forEach { fact ->
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Text(fact.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            TextButton(
-                onClick = {
-                    memory.forget(fact.id)
-                    facts = memory.facts
-                }
-            ) { Text("Forget") }
-        }
-    }
-    OutlinedButton(onClick = { confirmClear = true }) { Text("Clear all memory") }
-    if (confirmClear) {
-        AlertDialog(
-            onDismissRequest = { confirmClear = false },
-            title = { Text("Clear all memory?") },
-            text = { Text("This deletes every saved fact and your recent conversations from this phone.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        memory.forgetEverything()
-                        facts = memory.facts
-                        confirmClear = false
-                    }
-                ) { Text("Clear") }
-            },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } }
-        )
-    }
 }

@@ -2,7 +2,7 @@ package com.maxos.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,7 +20,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.maxos.app.voice.Voice
+
+@Composable
+private fun Page(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(16.dp)) {
+        Wordmark()
+        Text(title, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.headlineMedium)
+        content()
+    }
+}
+
+@Composable
+fun DisclosureScreen(onContinue: () -> Unit) = Page("Before we start") {
+    Disclosure()
+    Button(onClick = onContinue, Modifier.fillMaxWidth()) { Text("I understand") }
+}
+
+@Composable
+fun PickVoiceScreen(voice: Voice, sessionActive: Boolean, onSelect: (Voice) -> Unit, onContinue: () -> Unit) = Page("Pick your Max voice") {
+    Text("This is who you'll be talking to. Play a sample, and change it any time in Settings.", style = MaterialTheme.typography.bodyLarge, color = MaxColors.textSecondary)
+    Section("Voice") { VoicePicker(voice, sessionActive, onSelect) }
+    Button(onClick = onContinue, Modifier.fillMaxWidth()) { Text("Continue with ${voice.displayName}") }
+}
 
 @Composable
 fun SetupScreen(
@@ -29,45 +53,41 @@ fun SetupScreen(
     hasNotifications: Boolean,
     onSaveKey: (String) -> Unit,
     onRequestPermissions: () -> Unit,
-    onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier
-) {
+    onOpenSettings: () -> Unit
+) = Page("Almost there") {
     var key by remember { mutableStateOf("") }
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Text("Set up Max OS", style = MaterialTheme.typography.headlineMedium)
-        Text(
-            "Max OS streams your voice to Google's Gemini Live API while a session is running. " +
-                "Sessions start only when you tap the orb and end on goodbye or after 2 minutes of silence. " +
-                "If you turn on phone control, text from the screens it works on is sent too, and single screenshots when it needs to look. " +
-                "Banking, wallet and health apps are never read. " +
-                "Use a paid-tier key: free-tier data may be used to improve Google products.",
-            style = MaterialTheme.typography.bodyMedium
-        )
-
-        Text(if (hasKey) "✓ API key saved" else "1. Gemini API key", style = MaterialTheme.typography.titleMedium)
-        if (!hasKey) {
+    Section("Service key") {
+        if (hasKey) {
+            Text("Saved on this phone", style = MaterialTheme.typography.bodyLarge)
+        } else {
             OutlinedTextField(
                 value = key,
                 onValueChange = { key = it },
-                label = { Text("API key") },
+                label = { Text("Service key") },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth()
             )
-            Text("Stored encrypted on this device and sent only as a request header.", style = MaterialTheme.typography.bodySmall)
+            Note("Stored encrypted on this phone. Settings › About › Privacy & legal says where to get one.")
             Button(onClick = { onSaveKey(key) }, enabled = key.isNotBlank()) { Text("Save key") }
         }
-
-        val permsDone = hasMic && hasNotifications
-        Text(if (permsDone) "✓ Permissions granted" else "2. Permissions", style = MaterialTheme.typography.titleMedium)
-        if (!permsDone) {
-            Row { Text("Microphone ${if (hasMic) "✓" else "needed"}  ·  Notifications ${if (hasNotifications) "✓" else "needed"}") }
-            Text("The microphone is used only during a session, with a visible notification.", style = MaterialTheme.typography.bodySmall)
-            Button(onClick = onRequestPermissions) { Text("Grant permissions") }
-        }
-        TextButton(onClick = onOpenSettings) { Text("Settings and phone control") }
     }
+    Section("Permissions") {
+        if (hasMic && hasNotifications) {
+            Text("All set", style = MaterialTheme.typography.bodyLarge)
+        } else {
+            Text("Microphone: ${if (hasMic) "on" else "needed"}\nNotifications: ${if (hasNotifications) "on" else "needed"}", style = MaterialTheme.typography.bodyLarge)
+            Note("The microphone is used during a conversation, with a visible notification, and for \"Hey Max\" if you turn that on.")
+            Button(onClick = onRequestPermissions) { Text("Allow") }
+        }
+    }
+    TextButton(onClick = onOpenSettings) { Text("Settings and phone control") }
 }
+
+@Preview
+@Composable
+private fun DisclosurePreview() = MaxTheme { DisclosureScreen {} }
+
+@Preview
+@Composable
+private fun PickVoicePreview() = MaxTheme { PickVoiceScreen(Voice.KIARA, false, {}, {}) }

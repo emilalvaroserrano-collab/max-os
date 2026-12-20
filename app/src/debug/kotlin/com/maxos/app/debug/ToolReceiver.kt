@@ -15,6 +15,7 @@ import com.maxos.app.audio.AudioEngine
 import com.maxos.app.audio.Pcm
 import com.maxos.app.audio.WakeDetector
 import com.maxos.app.core.AgentStateHolder
+import com.maxos.app.coworkers.GeminiTextBrain
 import com.maxos.app.live.Live1BidiBackend
 import com.maxos.app.live.LiveConfig
 import com.maxos.app.live.LiveEvent
@@ -23,8 +24,11 @@ import com.maxos.app.service.phoneSkills
 import com.maxos.app.skills.openActivity
 import com.maxos.app.storage.MemoryStore
 import com.maxos.app.storage.SecureApiKeyStore
+import com.maxos.app.storage.ThinkingStyle
 import com.maxos.app.storage.routineStore
+import com.maxos.app.voice.VoiceStore
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,8 +38,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * Debug builds only: run one tool without a model, via
@@ -46,8 +59,10 @@ class ToolReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val t = tools ?: create(context).also { tools = it }
         intent.getStringExtra("said")?.let(t::onUserSaid)
-        intent.getStringExtra("wake")?.let { return testWake(context, File(context.filesDir, it)) }
+        intent.getStringExtra("wake")?.let { return testWake(context, File(context.getExternalFilesDir(null), it)) }
         intent.getStringExtra("chat")?.let { return chat(context, t, it) }
+        intent.getStringExtra("plan")?.let { return plan(context, it) }
+        intent.getStringExtra("clip")?.let { return makeClip(context, it) }
         val name = intent.getStringExtra("tool") ?: return
         val args = intent.getStringExtra("args")?.let { String(Base64.decode(it, Base64.DEFAULT)) } ?: "{}"
         scope.launch {
@@ -56,7 +71,7 @@ class ToolReceiver : BroadcastReceiver() {
         }
     }
 
-    /** `--es wake dir`: runs every WAV (16 kHz mono) in files/dir through the wake word detector. */
+    /** `--es wake dir`: runs every WAV (16 kHz mono) in the app's external files/dir through the wake word detector. */
     private fun testWake(context: Context, dir: File) {
         thread {
             dir.listFiles().orEmpty().sorted().forEach { f ->
@@ -76,10 +91,11 @@ class ToolReceiver : BroadcastReceiver() {
         val key = SecureApiKeyStore(context).get() ?: return
         val memory = MemoryStore.open(context)
         memory.beginSession()
+        val voice = VoiceStore(context).selectedNow()
         val live = Live1BidiBackend(
             OkHttpClient(),
             key,
-            LiveConfig(systemInstruction = systemInstruction(false, memory.notes(), routineStore(context).all.map { it.name }), functionDeclarations = ToolDeclarations.array),
+            LiveConfig(voices = voice.providerVoiceIds, systemInstruction = systemInstruction(voice, false, memory.notes(), routineStore(context).all.map { it.name }), functionDeclarations = ToolDeclarations.array),
             scope
         )
         Companion.live = live
@@ -124,6 +140,46 @@ class ToolReceiver : BroadcastReceiver() {
             live.close()
             Companion.live = null
             Log.i("MaxTool", "chat finished")
+        }
+    }
+
+    /** `--es plan DEEP`: one planning step with the real text model at that thinking style. */
+    private fun plan(context: Context, style: String) {
+        val key = SecureApiKeyStore(context).get() ?: return
+        scope.launch {
+            val prompt = "Reply with one JSON object {\"action\":\"tap\",\"target\":\"<id>\"}. GOAL: open Wi-Fi. SCREEN: n1 btn \"Bluetooth\" clk, n2 btn \"Wi-Fi\" clk"
+            val t0 = SystemClock.elapsedRealtime()
+            val reply = runCatching { GeminiTextBrain(OkHttpClient(), key, style = { ThinkingStyle.valueOf(style) }).decide(prompt, null) }
+            Log.i("MaxTool", "plan $style ${SystemClock.elapsedRealtime() - t0}ms $reply")
+        }
+    }
+
+    /** `--es clip "Leda|kiara|Hi!"`: has that voice say the line into the app's external files/kiara.pcm (24 kHz mono), for the bundled voice previews. */
+    private fun makeClip(context: Context, spec: String) {
+        val (voice, file, line) = spec.split("|", limit = 3)
+        val key = SecureApiKeyStore(context).get() ?: return
+        thread {
+            for (model in listOf("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-3.1-flash-tts-preview")) {
+                val body = buildJsonObject {
+                    putJsonArray("contents") { addJsonObject { putJsonArray("parts") { addJsonObject { put("text", line) } } } }
+                    putJsonObject("generationConfig") {
+                        putJsonArray("responseModalities") { add("AUDIO") }
+                        putJsonObject("speechConfig") { putJsonObject("voiceConfig") { putJsonObject("prebuiltVoiceConfig") { put("voiceName", voice) } } }
+                    }
+                }.toString()
+                val request = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+                    .header("x-goog-api-key", key).post(body.toRequestBody("application/json".toMediaType())).build()
+                val text = runCatching { OkHttpClient.Builder().readTimeout(60, TimeUnit.SECONDS).build().newCall(request).execute().use { "${it.code} ${it.body.string()}" } }.getOrElse { it.toString() }
+                val audio = Regex("\"data\":\\s*\"([^\"]+)\"").find(text)?.groupValues?.get(1)
+                if (audio == null) {
+                    Log.i("MaxTool", "clip $file $model: ${text.take(400)}")
+                    continue
+                }
+                File(context.getExternalFilesDir(null), "$file.pcm").writeBytes(Base64.decode(audio, Base64.DEFAULT))
+                Log.i("MaxTool", "clip $file $model: ok")
+                break
+            }
+            Log.i("MaxTool", "clip finished")
         }
     }
 

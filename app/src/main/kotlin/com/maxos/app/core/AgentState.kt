@@ -21,7 +21,9 @@ data class AgentState(
     val captions: List<String> = emptyList(),
     val userLine: String = "",
     val error: String? = null,
-    val confirmation: PendingConfirmation? = null
+    val confirmation: PendingConfirmation? = null,
+    /** The app being operated right now. */
+    val workingIn: String? = null
 ) {
     val active: Boolean get() = phase != AgentPhase.Idle && phase != AgentPhase.Error
 }

@@ -16,11 +16,12 @@ import android.view.WindowManager.LayoutParams
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.maxos.app.core.AgentPhase
+import com.maxos.app.R
 import com.maxos.app.core.AgentState
 import com.maxos.app.core.AgentStateHolder
 import com.maxos.app.core.PendingConfirmation
 import com.maxos.app.service.MaxOsForegroundService
+import com.maxos.app.voice.VoiceStore
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +35,7 @@ class OrbOverlay(private val context: Context) {
     private val density = context.resources.displayMetrics.density
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val orb = OrbView(context)
+    private val voices = VoiceStore(context)
     private var card: View? = null
     private var cardId: String? = null
     private var shown = false
@@ -55,6 +57,7 @@ class OrbOverlay(private val context: Context) {
         shown = true
         orb.setOnTouchListener(DragOrTap())
         wm.addView(orb, params)
+        scope.launch { voices.current.collect { orb.name(it.displayName) } }
         scope.launch {
             AgentStateHolder.state.collect {
                 orb.render(it)
@@ -90,15 +93,26 @@ class OrbOverlay(private val context: Context) {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(12))
             background = GradientDrawable().apply {
-                setColor(Color.WHITE)
-                cornerRadius = dp(20).toFloat()
+                setColor(CARD)
+                setStroke(dp(1), EMBER)
+                cornerRadius = dp(18).toFloat()
             }
             elevation = dp(8).toFloat()
             addView(
                 TextView(context).apply {
+                    text = "${voices.currentNow().displayName} needs your OK"
+                    textSize = 12f
+                    setTextColor(EMBER)
+                    typeface = context.resources.getFont(R.font.inter)
+                    setPadding(0, 0, 0, dp(8))
+                }
+            )
+            addView(
+                TextView(context).apply {
+                    typeface = context.resources.getFont(R.font.inter)
                     text = c.question
                     textSize = 17f
-                    setTextColor(Color.BLACK)
+                    setTextColor(TEXT)
                 }
             )
             addView(
@@ -107,12 +121,14 @@ class OrbOverlay(private val context: Context) {
                     addView(
                         Button(context).apply {
                             text = "Cancel"
+                            style(filled = false)
                             setOnClickListener { MaxOsForegroundService.answer(context, c.id, false) }
                         }
                     )
                     addView(
                         Button(context).apply {
                             text = "Approve"
+                            style(filled = true)
                             setOnClickListener {
                                 isEnabled = false
                                 MaxOsForegroundService.answer(context, c.id, true)
@@ -123,18 +139,28 @@ class OrbOverlay(private val context: Context) {
             )
         }
         val lp = LayoutParams(
-            LayoutParams.MATCH_PARENT,
+            minOf(context.resources.displayMetrics.widthPixels - dp(32), dp(480)),
             LayoutParams.WRAP_CONTENT,
             LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.BOTTOM
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             y = dp(48)
-            horizontalMargin = 0.04f
         }
         wm.addView(view, lp)
         card = view
+    }
+
+    private fun Button.style(filled: Boolean) {
+        isAllCaps = false
+        typeface = context.resources.getFont(R.font.inter)
+        stateListAnimator = null
+        setTextColor(if (filled) INK else TEXT)
+        background = GradientDrawable().apply {
+            setColor(if (filled) EMBER else Color.TRANSPARENT)
+            cornerRadius = dp(24).toFloat()
+        }
     }
 
     private fun dp(v: Int) = (v * density).toInt()
@@ -176,16 +202,28 @@ class OrbOverlay(private val context: Context) {
     }
 }
 
+/** The Ember Orb on its dark tile, with a halo that follows the voice. */
 @SuppressLint("ViewConstructor")
 private class OrbView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val mark = checkNotNull(context.getDrawable(R.drawable.ic_launcher_foreground))
     private var state = AgentState()
     private var flashing = false
+    private var name = "Max"
+
+    fun name(n: String) {
+        name = n
+        describe()
+    }
+
+    private fun describe() {
+        contentDescription = if (state.active) "Stop talking to $name" else "Talk to $name"
+    }
 
     fun render(s: AgentState) {
         if (s.phase == state.phase && s.screenShare == state.screenShare && abs(s.level - state.level) < 0.02f) return
         state = s
-        contentDescription = if (s.active) "Stop Max" else "Talk to Max"
+        describe()
         invalidate()
     }
 
@@ -200,24 +238,25 @@ private class OrbView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val r = width / 2f
-        paint.color = if (flashing) Color.WHITE else phaseArgb(state.phase)
-        paint.alpha = 90
-        canvas.drawCircle(r, r, r * (0.8f + 0.2f * state.level), paint)
-        paint.alpha = 255
-        canvas.drawCircle(r, r, r * 0.68f, paint)
+        paint.color = if (flashing) Color.WHITE else EMBER
+        paint.alpha = if (state.active || flashing) 150 else 0
+        canvas.drawCircle(r, r, r * (0.86f + 0.14f * state.level), paint)
+        paint.color = INK
+        val tile = r * 0.8f
+        canvas.drawCircle(r, r, tile, paint)
+        // The icon's middle 72 of 108 units fill the tile.
+        val half = (tile * 1.5f).toInt()
+        mark.setBounds(r.toInt() - half, r.toInt() - half, r.toInt() + half, r.toInt() + half)
+        mark.draw(canvas)
         if (state.screenShare) {
-            // A red dot while Max can see the screen.
+            // A red dot while Max can see the screen, opposite the mark's own spark.
             paint.color = 0xFFEF4444.toInt()
-            canvas.drawCircle(r * 1.6f, r * 0.4f, r * 0.28f, paint)
+            canvas.drawCircle(r * 0.35f, r * 1.65f, r * 0.28f, paint)
         }
     }
 }
 
-fun phaseArgb(p: AgentPhase): Int = when (p) {
-    AgentPhase.Idle -> 0xFF5F6B7A
-    AgentPhase.Connecting, AgentPhase.Reconnecting, AgentPhase.Ending -> 0xFFE0A030
-    AgentPhase.Listening -> 0xFF3B82F6
-    AgentPhase.Thinking -> 0xFFA855F7
-    AgentPhase.Speaking -> 0xFF22C55E
-    AgentPhase.Error -> 0xFFEF4444
-}.toInt()
+private const val INK = 0xFF0B0C0E.toInt()
+private const val CARD = 0xFF1C1F24.toInt()
+private const val TEXT = 0xFFF3EFE9.toInt()
+private const val EMBER = 0xFFFF8A3D.toInt()
