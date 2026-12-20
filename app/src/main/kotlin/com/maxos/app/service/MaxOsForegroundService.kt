@@ -50,6 +50,7 @@ import com.maxos.app.storage.ControlMode
 import com.maxos.app.storage.ConversationStore
 import com.maxos.app.storage.MemoryStore
 import com.maxos.app.storage.SecureApiKeyStore
+import com.maxos.app.storage.SpendingCap
 import com.maxos.app.storage.UsageStore
 import com.maxos.app.storage.routineStore
 import com.maxos.app.ui.MainActivity
@@ -146,6 +147,11 @@ class MaxOsForegroundService : LifecycleService() {
 
     private fun startSession(opening: String? = null, firstMessage: String? = null) {
         if (session != null) return
+        val cap = SpendingCap.open(this)
+        if (cap.state() == "stop") {
+            fail("Your spending limit is reached. Change it in Settings › Usage to continue.")
+            return
+        }
         val textOnly = firstMessage != null
         if (!textOnly && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             fail("Microphone permission is required")
@@ -193,22 +199,38 @@ class MaxOsForegroundService : LifecycleService() {
         val usage = UsageStore(this)
         lateinit var mgr: SessionManager
         var manager: SessionManager? = null
+        var agentRef: AgentTools? = null
+        val gateway = com.maxos.app.brains.gatewayRuntime(this, client) { kind, detail ->
+            agentRef?.recordBrainEvent(kind, detail)
+        }
+        val brain = com.maxos.app.brains.GatewayOperatorBrain(
+            gateway,
+            GeminiTextBrain(client, key, style = { settings.thinkingStyle })
+        )
         val agent = AgentTools(
             guard = SafetyGuard.fromJson(resources.openRawResource(R.raw.safety_rules).bufferedReader().use { it.readText() }),
-            brain = GeminiTextBrain(client, key, style = { settings.thinkingStyle }),
+            brain = brain,
             clock = SystemClock::elapsedRealtime,
             scope = lifecycleScope,
             state = AgentStateHolder.mutable,
             pushUpdate = { manager?.pushUpdate(it) },
             pushSilentUpdate = { manager?.pushSilentUpdate(it) },
             sendImage = live::sendImage,
-            saveUsage = usage::add,
+            saveUsage = { u ->
+                usage.add(u)
+                cap.add(0.02f * ((u.audioInTokens + u.audioOutTokens + u.videoInTokens + u.textInTokens + u.textOutTokens) / 1000f))
+            },
             endSession = { mgr.endAfterGoodbye() },
             approvalRequired = { settings.approvalRequired },
             memory = memory,
             conversation = conversation,
             actionDelay = { settings.actionDelayMs },
-            skills = phoneSkills(this),
+            skills = phoneSkills(
+                this,
+                scope = lifecycleScope,
+                coding = { prompt -> gateway.router.chat(com.maxos.app.brains.BrainRole.CODING, prompt) },
+                update = { text -> manager?.pushUpdate(text) }
+            ),
             openCamera = { openActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)) },
             locked = { getSystemService(KeyguardManager::class.java).isDeviceLocked }
         )
@@ -244,6 +266,7 @@ class MaxOsForegroundService : LifecycleService() {
         // Close the live socket too: it still knows the forgotten conversation.
         conversation?.onClear = { mgr.stop() }
         manager = mgr
+        agentRef = agent
         tools = agent
         registerNetwork(live)
         mgr.start(firstMessage)

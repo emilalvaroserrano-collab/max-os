@@ -56,7 +56,8 @@ class ToolRouterTest {
     @Test fun declarationsMatchRouter() {
         val names = ToolDeclarations.array.map { it.jsonObject.getValue("name").jsonPrimitive.content }
         assertEquals(ToolRouter.ALL, names.toSet())
-        assertTrue(names.size <= 64)
+        // Gemini caps function declarations at 128 per request.
+        assertTrue(names.size <= 128)
     }
 
     @Test fun heldSendRunsOnlyAfterTheUserSaysYes() = runTest {

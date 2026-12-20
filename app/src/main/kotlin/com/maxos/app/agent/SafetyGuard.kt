@@ -33,6 +33,8 @@ data class SafetyRule(
     val secureScreen: Boolean? = null,
     val submit: Boolean? = null,
     val textFromUser: Boolean? = null,
+    /** Web tools have no target package, so their label rules ignore [packages] when true. */
+    val web: Boolean = false,
     val approveTap: Boolean = false
 )
 
@@ -45,7 +47,7 @@ class SafetyGuard(private val rules: List<SafetyRule>) {
         val label = c.label.lowercase()
         val matching = rules.filter { r ->
             (r.tools.isEmpty() || c.tool in r.tools) &&
-                (r.packages.isEmpty() || c.packageName in r.packages) &&
+                (r.packages.isEmpty() || c.packageName in r.packages || (r.web && c.tool.startsWith("web_"))) &&
                 (r.labelKeywords.isEmpty() || r.labelKeywords.any { wordMatch(label, it) }) &&
                 (r.targetPassword == null || r.targetPassword == c.targetPassword) &&
                 (r.secureScreen == null || r.secureScreen == c.secureScreen) &&

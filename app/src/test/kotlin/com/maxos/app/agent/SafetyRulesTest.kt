@@ -80,4 +80,25 @@ class SafetyRulesTest {
         assertEquals(Verdict.Allow, guard.check(ActionContext("fill_form", "x", "Submit", submit = false)))
         assertEquals(Verdict.Allow, guard.check(ActionContext("tap", "x", "Submit", submit = true)))
     }
+
+    @Test fun filipinoKeywordsAndLocalAppsAreHeld() {
+        listOf("bayaran", "magbayad", "bilhin", "pay now", "proceed to payment", "top up", "cash in", "mag-order", "kumpirmahin ang bayad")
+            .forEach { held("payment", ActionContext("tap", "com.example", it)) }
+        listOf("burahin", "tanggalin", "i-delete", "i-uninstall").forEach { held("delete-reset", ActionContext("tap", "com.example", it)) }
+        listOf("ipadala", "i-send", "ipost", "ibahagi").forEach { held("send-message", ActionContext("tap", "com.viber.voip", it)) }
+        listOf(
+            "com.viber.voip", "org.thoughtcrime.securesms", "com.discord", "com.microsoft.office.outlook",
+            "com.zhiliaoapp.musically", "com.snapchat.android", "com.shopee.ph", "com.lazada.android",
+            "com.google.android.apps.dynamite"
+        ).forEach {
+            held("send-message", ActionContext("tap", it, "Send"))
+            held("send-via-keyboard", ActionContext("press_key", it, submit = true))
+        }
+    }
+
+    @Test fun browserSendsAndPaymentsAreHeld() {
+        held("send-message", ActionContext("web_click", "com.example", "Post"))
+        held("payment", ActionContext("web_fill", "com.example", "Place order"))
+        held("form-submit", ActionContext("web_fill", "com.example", "Sign up", submit = true))
+    }
 }

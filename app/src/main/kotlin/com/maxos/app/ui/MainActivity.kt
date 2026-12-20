@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
         if (Build.VERSION.SDK_INT >= 31) splashScreen.setOnExitAnimationListener(::shrinkIntoOrb)
+        com.maxos.app.connectors.OAuthRouter.handle(intent?.dataString)
         val keys = SecureApiKeyStore(this)
         setContent {
             MaxTheme {
@@ -102,6 +103,23 @@ class MainActivity : ComponentActivity() {
         var voiceGain by remember { mutableStateOf(settings.voiceGain) }
         var actionTrailOn by remember { mutableStateOf(settings.actionTrail) }
         var autoClearDays by remember { mutableStateOf(settings.autoClearDays) }
+        var browserUrl by remember { mutableStateOf<String?>(null) }
+        var studioOpen by remember { mutableStateOf(false) }
+        var codeOpen by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            browserUrl = takeBrowser()
+            studioOpen = takeStudio()
+            if (takeCode()) codeOpen = true
+            browserRequests.collect { url ->
+                pendingBrowser = null
+                browserUrl = url
+            }
+        }
+        LaunchedEffect(Unit) {
+            codeRequests.collect {
+                if (takeCode()) codeOpen = true
+            }
+        }
 
         // The user comes back here from system settings, so look again each time.
         LifecycleResumeEffect(phone) {
@@ -209,11 +227,30 @@ class MainActivity : ComponentActivity() {
                 onClearConversation = {
                     if (state.active) MaxOsForegroundService.stop(this)
                     ConversationStore.open(this).clear()
-                }
+                },
+                onOpenBrowser = { browserUrl = "https://duckduckgo.com" },
+                onOpenStudio = { com.maxos.app.studio.StudioHolder.open?.invoke() ?: run { studioOpen = true } },
+                onOpenVault = { page = Page.VAULT },
+                onOpenBrains = { page = Page.BRAINS }
             )
         }
 
-        if (state.camera) {
+        if (page == Page.VAULT) {
+            BackHandler { page = Page.SETTINGS }
+            VaultScreen { page = Page.SETTINGS }
+        } else if (page == Page.BRAINS) {
+            BackHandler { page = Page.SETTINGS }
+            BrainsScreen { page = Page.SETTINGS }
+        } else if (codeOpen) {
+            BackHandler { codeOpen = false }
+            CodeScreen { codeOpen = false }
+        } else if (studioOpen) {
+            BackHandler { studioOpen = false }
+            StudioScreen { studioOpen = false }
+        } else if (browserUrl != null) {
+            BackHandler { browserUrl = null }
+            BrowserScreen(browserUrl!!) { browserUrl = null }
+        } else if (state.camera) {
             val close: () -> Unit = { MaxOsForegroundService.feed(this, "off") }
             BackHandler { close() }
             CameraScreen(voice.displayName, state.captions.joinToString(" "), close)
@@ -301,6 +338,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        com.maxos.app.connectors.OAuthRouter.handle(intent.dataString)
+        codeRequests.tryEmit(Unit)
+    }
+
     /** The splash orb shrinks into the one on Home, unless animations are off. */
     @RequiresApi(31)
     private fun shrinkIntoOrb(splash: SplashScreenView) {
@@ -317,8 +361,38 @@ class MainActivity : ComponentActivity() {
 
     private fun openAppInfo() = startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 
+    companion object {
+        /** Voice can open the browser even when MainActivity is not in front. */
+        @Volatile private var pendingBrowser: String? = null
+        private val browserRequests = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+        fun openBrowser(context: android.content.Context, url: String) {
+            pendingBrowser = url
+            browserRequests.tryEmit(url)
+            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }
+        fun takeBrowser(): String? = pendingBrowser.also { pendingBrowser = null }
+
+        @Volatile private var openStudio = false
+        fun showStudio() {
+            openStudio = true
+        }
+        fun takeStudio(): Boolean = openStudio.also { openStudio = false }
+
+        @Volatile private var pendingCode = false
+        private val codeRequests = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+
+        /** Opens the code view, bringing the app forward even when a session runs behind it. */
+        fun showCode(context: android.content.Context) {
+            pendingCode = true
+            codeRequests.tryEmit(Unit)
+            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }
+        fun takeCode(): Boolean = pendingCode.also { pendingCode = false }
+    }
+
     private fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
     private fun notificationsGranted() = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)
 }
 
-private enum class Page { HOME, SETTINGS, USAGE, NOTES, ABOUT, LEGAL, DIAGNOSTICS }
+private enum class Page { HOME, SETTINGS, USAGE, NOTES, ABOUT, LEGAL, DIAGNOSTICS, STUDIO, VAULT, BRAINS }

@@ -100,6 +100,13 @@ class AgentSettings(context: Context) {
             prefs.edit().putInt(KEY_AUTO_CLEAR, value).apply()
         }
 
+    /** Installed-app OAuth client id for Gmail. Not a secret; entered once in Connections. */
+    var oauthClientId: String
+        get() = prefs.getString(KEY_OAUTH, "").orEmpty().trim()
+        set(value) {
+            prefs.edit().putString(KEY_OAUTH, value.trim()).apply()
+        }
+
     private companion object {
         const val FILE = "agent_settings"
         const val KEY_THINKING = "thinking_style"
@@ -112,5 +119,6 @@ class AgentSettings(context: Context) {
         const val KEY_MODE = "control_mode"
         const val KEY_TRAIL = "action_trail"
         const val KEY_AUTO_CLEAR = "auto_clear_days"
+        const val KEY_OAUTH = "oauth_client_id"
     }
 }

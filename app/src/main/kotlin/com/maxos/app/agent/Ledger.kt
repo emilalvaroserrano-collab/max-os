@@ -38,6 +38,12 @@ class Ledger(private val clock: () -> Long, private val capacity: Int = 200) {
         while (entries.size > capacity) entries.removeFirst()
     }
 
+    /** Brain routing events: model ids and roles, never prompts, keys or screen text. */
+    fun event(kind: String, detail: String) {
+        entries.addLast(LedgerEntry(clock(), "brain_$kind", "info", detail.take(120)))
+        while (entries.size > capacity) entries.removeFirst()
+    }
+
     fun addUsage(u: Usage) {
         usage += u
     }
