@@ -1,6 +1,7 @@
 package com.maxos.app.agent
 
 import com.maxos.app.access.SensitiveApps
+import com.maxos.app.core.DiagLog
 import com.maxos.app.coworkers.ScreenRead
 import com.maxos.app.skills.NeedsAccess
 import com.maxos.app.skills.Skill
@@ -99,6 +100,7 @@ class ToolRouter(
         } catch (e: TimeoutCancellationException) {
             ToolResult.failed("That took too long.")
         }
+        DiagLog.log { "op ${call.name} ${call.sizes()} ${r.diag(name)}" }
         ledger.record("op:$name", r.status.wire, args.toStringMap())
         return r
     }
@@ -356,6 +358,9 @@ class ToolRouter(
             "remember_note",
             "forget"
         )
+
+        /** Tools that read or touch the screen; their summaries quote any screen or typed text. */
+        val PHONE = ACTUATING + setOf("read_screen", "wait_for", "look_at_screen")
 
         /** Work without access to the screen. */
         val OFF_SCREEN = setOf("end_session", "confirm_action", "remember_note", "forget") + SKILLS

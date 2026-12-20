@@ -3,8 +3,10 @@ package com.maxos.app.live
 import com.maxos.app.agent.ToolDeclarations
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,6 +18,15 @@ class WireCodecTest {
         fun resumption(h: String?) = Json.parseToJsonElement(WireCodec.setup(c, h)).jsonObject["setup"]!!.jsonObject["sessionResumption"].toString()
         assertEquals("{}", resumption(null))
         assertEquals("""{"handle":"h1"}""", resumption("h1"))
+    }
+
+    @Test fun setupDeclaresEveryToolAndItsDescriptionHasNoInstruction() {
+        val frame = WireCodec.setup(LiveConfig(systemInstruction = "private words", functionDeclarations = ToolDeclarations.array), null)
+        val declared = ToolDeclarations.array.map { it.jsonObject.getValue("name").jsonPrimitive.content }
+        assertEquals(declared, WireCodec.toolNames(frame))
+        val line = WireCodec.describeSetup(frame)
+        assertTrue(line, "type_text" in line && "thinking=MINIMAL" in line && "voice=Leda" in line)
+        assertFalse("private words" in line)
     }
 
     @Test fun parsesServerContent() {

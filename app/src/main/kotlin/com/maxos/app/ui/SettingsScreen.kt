@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.maxos.app.BuildConfig
 import com.maxos.app.R
 import com.maxos.app.audio.AudioEngine
 import com.maxos.app.storage.ControlMode
@@ -56,6 +57,7 @@ fun SettingsScreen(
     hasKey: Boolean,
     onOpenNotes: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
     controlMode: ControlMode,
     onControlModeChange: (ControlMode) -> Unit,
     wakeWordOn: Boolean,
@@ -192,6 +194,8 @@ fun SettingsScreen(
             LinkRow("Usage", "", onOpenUsage)
         }
 
+        if (BuildConfig.DIAG) Section("Diagnostics") { LinkRow("What Max did last", "", onOpenDiagnostics) }
+
         Section("About") { LinkRow("About Max OS", "", onOpenAbout) }
     }
 }
@@ -284,7 +288,7 @@ private fun GuideStep(number: Int, text: String, button: String? = null, onClick
 @Composable
 private fun SettingsPreview() = MaxTheme {
     SettingsScreen(
-        ScrollState(0), Voice.SAPPHIRE, false, {}, ThinkingStyle.QUICK, {}, true, {}, {}, ControlMode.APPROVAL, {}, true, {}, 3, 1.5f, {},
+        ScrollState(0), Voice.SAPPHIRE, false, {}, ThinkingStyle.QUICK, {}, true, {}, {}, {}, ControlMode.APPROVAL, {}, true, {}, 3, 1.5f, {},
         true, true, true, {}, {}, {}, {}, {}
     )
 }

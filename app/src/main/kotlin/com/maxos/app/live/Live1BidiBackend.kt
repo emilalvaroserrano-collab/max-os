@@ -1,5 +1,6 @@
 package com.maxos.app.live
 
+import com.maxos.app.core.DiagLog
 import java.io.IOException
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
@@ -39,7 +40,9 @@ class Live1BidiBackend(
         lateinit var socket: WebSocket
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            webSocket.send(WireCodec.setup(config, handle, config.voices[voiceIndex]))
+            val setup = WireCodec.setup(config, handle, config.voices[voiceIndex])
+            DiagLog.log { WireCodec.describeSetup(setup) }
+            webSocket.send(setup)
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) = onFrame(this, text)
@@ -47,6 +50,7 @@ class Live1BidiBackend(
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             webSocket.close(1000, null)
+            DiagLog.log { "closed $code $reason" }
             val fatal = code == 1007 || code == 1008
             val error = when {
                 "quota" in reason -> FatalLiveException("Your service key has no quota left right now. Try again later, or check your plan with the key's provider.")
@@ -61,6 +65,7 @@ class Live1BidiBackend(
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             val code = response?.code
+            DiagLog.log { "connection failed http=$code ${t.javaClass.simpleName}" }
             val err = when (code) {
                 400, 401, 403, 404 -> FatalLiveException("$BAD_KEY (HTTP $code)")
                 else -> IOException("Can't reach the voice service. Check your internet connection.", t)
@@ -117,6 +122,7 @@ class Live1BidiBackend(
     private fun onFrame(conn: Conn, text: String) {
         onRawFrame?.invoke(text)
         val f = runCatching { WireCodec.parse(text) }.getOrNull() ?: return
+        if (f.setupComplete) DiagLog.log { "setup ok" }
         if (f.setupComplete) conn.ready.complete(Unit)
         if (conn !== current && current != null) return // already handed over
         f.newHandle?.let { handle = it }

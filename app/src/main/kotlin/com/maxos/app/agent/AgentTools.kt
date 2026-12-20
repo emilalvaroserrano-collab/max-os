@@ -3,6 +3,7 @@ package com.maxos.app.agent
 import com.maxos.app.access.MaxOsAccessibilityService
 import com.maxos.app.access.Shot
 import com.maxos.app.core.AgentState
+import com.maxos.app.core.DiagLog
 import com.maxos.app.core.PendingConfirmation
 import com.maxos.app.coworkers.Operator
 import com.maxos.app.coworkers.OperatorBrain
@@ -78,6 +79,7 @@ class AgentTools(
 
     override suspend fun execute(call: ToolCall): ToolResult {
         if (MaxOsAccessibilityService.instance.value == null && call.name !in ToolRouter.OFF_SCREEN) {
+            DiagLog.log { "a11y off" }
             return ToolResult.failed("Phone control is off. Ask the user to turn on Max OS in Accessibility settings.")
         }
         if (locked() && call.name in ToolRouter.SKILLS && call.name != "set_alarm") return ToolResult.blocked("The phone is locked. Ask the user to unlock it first.")

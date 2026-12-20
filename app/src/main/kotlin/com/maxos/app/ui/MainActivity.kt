@@ -135,6 +135,7 @@ class MainActivity : ComponentActivity() {
                 hasKey = hasKey,
                 onOpenNotes = { page = Page.NOTES },
                 onOpenAbout = { page = Page.ABOUT },
+                onOpenDiagnostics = { page = Page.DIAGNOSTICS },
                 controlMode = controlMode,
                 onControlModeChange = {
                     settings.controlMode = it
@@ -190,6 +191,9 @@ class MainActivity : ComponentActivity() {
         } else if (page == Page.NOTES) {
             BackHandler { page = Page.SETTINGS }
             NotesScreen(memory) { page = Page.SETTINGS }
+        } else if (page == Page.DIAGNOSTICS) {
+            BackHandler { page = Page.SETTINGS }
+            DiagnosticsScreen { page = Page.SETTINGS }
         } else if (page == Page.ABOUT) {
             BackHandler { page = Page.SETTINGS }
             AboutScreen({ page = Page.LEGAL }) { page = Page.SETTINGS }
@@ -258,4 +262,4 @@ class MainActivity : ComponentActivity() {
     private fun notificationsGranted() = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)
 }
 
-private enum class Page { HOME, SETTINGS, USAGE, NOTES, ABOUT, LEGAL }
+private enum class Page { HOME, SETTINGS, USAGE, NOTES, ABOUT, LEGAL, DIAGNOSTICS }

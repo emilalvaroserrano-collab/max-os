@@ -15,6 +15,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import com.maxos.app.agent.ActionOutcome
 import com.maxos.app.agent.PhoneController
 import com.maxos.app.agent.TargetInfo
+import com.maxos.app.core.DiagLog
 import com.maxos.app.coworkers.Resolution
 import com.maxos.app.coworkers.ScreenFormatter
 import com.maxos.app.coworkers.ScreenRead
@@ -131,12 +132,16 @@ class AccessibilityPhoneController(
         val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
         var n: AccessibilityNodeInfo? = node
         while (n != null) {
-            if ((if (long) n.isLongClickable else n.isClickable) && n.performAction(action)) return after("Tapped ${r.node.label.ifEmpty { r.id }}.")
+            if ((if (long) n.isLongClickable else n.isClickable) && n.performAction(action)) {
+                DiagLog.log { "tap: CLICK=true" }
+                return after("Tapped \"${r.node.label.ifEmpty { r.id }}\".")
+            }
             n = n.parent
         }
         val b = Rect().also(node::getBoundsInScreen)
         val ok = press(b.centerX(), b.centerY(), if (long) LONG_MS else TAP_MS)
-        return if (ok) after("Tapped ${r.node.label.ifEmpty { r.id }}.") else ActionOutcome(false, "The tap didn't go through.")
+        DiagLog.log { "tap: CLICK=false GESTURE=$ok" }
+        return if (ok) after("Tapped \"${r.node.label.ifEmpty { r.id }}\".") else ActionOutcome(false, "The tap didn't go through.")
     }
 
     override suspend fun tapXy(x: Int, y: Int): ActionOutcome = if (press((x * shotScale).toInt(), (y * shotScale).toInt(), TAP_MS)) {
@@ -189,7 +194,10 @@ class AccessibilityPhoneController(
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, existing + text)
         }
-        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) && !paste(node, text)) {
+        val set = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        val pasted = !set && paste(node, text)
+        DiagLog.log { "type_text: SET_TEXT=$set PASTE=$pasted" }
+        if (!set && !pasted) {
             return ActionOutcome(false, "Couldn't type into that field.")
         }
         if (submit) {
@@ -230,6 +238,7 @@ class AccessibilityPhoneController(
             else -> return ActionOutcome(false, "Unknown direction $direction.")
         }
         var ok = (node?.handle as? AccessibilityNodeInfo)?.performAction(action.id) ?: false
+        DiagLog.log { "scroll $direction: container=${node != null} ACTION=$ok" }
         if (!ok) {
             val s = bounds()
             val b = node?.let { Rect(it.left, it.top, it.right, it.bottom) } ?: s
@@ -244,6 +253,7 @@ class AccessibilityPhoneController(
                 else -> gesture(x - dx, y, x + dx, y, SWIPE_MS)
             }
         }
+        DiagLog.log { "scroll $direction: done=$ok" }
         if (!ok) return ActionOutcome(false, "Couldn't scroll.")
         val o = after("Scrolled $direction.")
         return if (last?.hash == before.hash) o.copy(summary = "Nothing moved; that's the end.") else o

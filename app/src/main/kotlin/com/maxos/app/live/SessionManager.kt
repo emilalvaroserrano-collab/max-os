@@ -7,6 +7,7 @@ import com.maxos.app.audio.AudioIO
 import com.maxos.app.core.AgentPhase
 import com.maxos.app.core.AgentState
 import com.maxos.app.core.Captioner
+import com.maxos.app.core.DiagLog
 import com.maxos.app.core.IdleEnder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -216,9 +217,11 @@ class SessionManager(
 
     private fun runTool(call: ToolCall) {
         scope.launch {
+            DiagLog.log { "call ${call.id} ${call.name} ${call.sizes()}" }
             state.update { it.copy(acting = true) }
             val result = tools?.execute(call) ?: ToolResult.failed("Phone control isn't available.")
             state.update { it.copy(acting = false) }
+            DiagLog.log { "result ${call.id} ${result.diag(call.name)}" }
             backend.sendToolResponse(call.id, call.name, result.toJson())
         }
     }

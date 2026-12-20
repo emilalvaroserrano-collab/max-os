@@ -83,6 +83,19 @@ object WireCodec {
         }
     }.toString()
 
+    /** Model, voice, thinking level and tool names of a setup frame, read back from the frame itself. */
+    fun describeSetup(frame: String): String {
+        val s = (json.parseToJsonElement(frame) as JsonObject).obj("setup") ?: return "setup: none"
+        val g = s.obj("generationConfig")
+        val names = toolNames(frame)
+        val voice = g?.obj("speechConfig")?.obj("voiceConfig")?.obj("prebuiltVoiceConfig")?.string("voiceName")
+        return "setup model=${s.string("model")} voice=$voice thinking=${g?.obj("thinkingConfig")?.string("thinkingLevel")} tools=${names.size} $names"
+    }
+
+    fun toolNames(setupFrame: String): List<String> = (json.parseToJsonElement(setupFrame) as JsonObject).obj("setup")?.array("tools").orEmpty()
+        .flatMap { (it as JsonObject).array("functionDeclarations").orEmpty() }
+        .mapNotNull { (it as JsonObject).string("name") }
+
     fun audio(pcm: ByteArray) = realtime("audio", "audio/pcm;rate=16000", pcm)
     fun image(jpeg: ByteArray) = realtime("video", "image/jpeg", jpeg)
 
