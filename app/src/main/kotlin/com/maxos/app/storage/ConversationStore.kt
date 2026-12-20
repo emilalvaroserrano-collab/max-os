@@ -10,7 +10,14 @@ import kotlinx.serialization.json.Json
 data class StoredTurn(val user: Boolean, val text: String, val at: Long)
 
 @Serializable
-data class SavedTask(val id: String, val goal: String, val step: Int, val maxSteps: Int)
+data class SavedTask(
+    val id: String,
+    val goal: String,
+    val step: Int,
+    val maxSteps: Int,
+    val revision: Int = 1,
+    val verified: Int = 0
+)
 
 /** The part of the ActivityState worth restoring: open jobs and where the user was (A7). */
 @Serializable
@@ -137,7 +144,7 @@ class ConversationStore(
             }
             if (file.activity.tasks.isNotEmpty()) {
                 appendLine("Open tasks (paused, ask before resuming):")
-                file.activity.tasks.take(3).forEach { appendLine("- ${it.id} \"${it.goal.take(80)}\" at step ${it.step}/${it.maxSteps}") }
+                file.activity.tasks.take(3).forEach { appendLine("- ${it.id} \"${it.goal.take(80)}\" at step ${it.step}/${it.maxSteps}, ${it.verified} verified checks. Recheck effects. Use replace_task_id only after the user requests resumption.") }
             }
             if (file.activity.pending.isNotEmpty()) {
                 appendLine("A question was waiting: ${file.activity.pending.first().take(120)} (it expired; ask again only if still needed)")

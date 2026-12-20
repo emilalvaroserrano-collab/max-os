@@ -9,12 +9,16 @@ import com.maxos.app.core.SpeedLog
 import com.maxos.app.coworkers.FieldFinder
 import com.maxos.app.coworkers.FieldKind
 import com.maxos.app.coworkers.Resolution
+import com.maxos.app.coworkers.ScreenContext
 import com.maxos.app.coworkers.ScreenFormatter
 import com.maxos.app.coworkers.ScreenRead
+import com.maxos.app.planner.TaskPlan
 import com.maxos.app.skills.NeedsAccess
 import com.maxos.app.skills.Skill
 import com.maxos.app.skills.Step
 import com.maxos.app.storage.AppMapStore
+import com.maxos.app.storage.ControlMode
+import com.maxos.app.storage.EffectJournal
 import com.maxos.app.storage.MapPath
 import com.maxos.app.storage.MemoryStore
 import java.util.concurrent.ConcurrentHashMap
@@ -62,7 +66,8 @@ class ToolRouter(
     private val onEndSession: () -> Unit = {},
     private val onHold: (id: String, question: String) -> Unit = { _, _ -> },
     private val onResolved: (id: String) -> Unit = {},
-    private val approvalRequired: () -> Boolean = { true },
+    private val effects: EffectJournal? = null,
+    private val controlMode: () -> ControlMode = { ControlMode.APPROVAL },
     private val memory: MemoryStore? = null,
     skills: List<Skill> = emptyList(),
     private val timeoutMs: Long = 15_000,
@@ -70,6 +75,8 @@ class ToolRouter(
     private val activity: ActivityTracker = ActivityTracker(clock),
     private val annotate: (suspend (String, String) -> ToolResult)? = null,
     private val actionDelay: () -> Long = { 0L },
+    private val canConfirm: () -> Boolean = { true },
+    private val canAct: () -> Boolean = { true },
     private val forgetConversation: () -> Unit = {}
 ) {
     private val actuation = Mutex()
@@ -119,10 +126,12 @@ class ToolRouter(
     fun cancelInFlight() = inFlight.values.forEach { it.cancel() }
 
     /** Orb "stop": cancel everything, including held confirmations. */
-    fun cancelAll() {
+    fun cancelAll(clearDrafts: Boolean = true) {
         cancelInFlight()
         cancelConfirmations()
         tasks?.stop(null)
+        if (clearDrafts) skillFor.values.distinct().forEach { it.clearTransient() }
+        lastDirect = null
     }
 
     fun cancelConfirmations() {
@@ -136,13 +145,48 @@ class ToolRouter(
         resolve(id, ToolResult(ToolStatus.CANCELLED, "The user declined."))
     }
 
+    // Only access generation under actuation. Another task may leave and return to
+    // an identical screen while the model is thinking.
+    private var generation = 0L
+    private class Binding(read: ScreenRead, val generation: Long, val interactiveOnly: Boolean = false) {
+        val context = ScreenContext(read)
+    }
+
+    private var lastDirect: Binding? = null
+
+    class Observation(val read: ScreenRead, val generation: Long) {
+        val context = ScreenContext(read)
+    }
+
+    suspend fun observe(): Observation = actuation.withLock {
+        Observation(if (canAct()) phone.peekScreen() else ScreenRead.SECURE, generation)
+    }
+
+    suspend fun stillCurrent(observed: Observation): Boolean = actuation.withLock {
+        canAct() && generation == observed.generation && observed.context.matches(phone.peekScreen())
+    }
+
+    private fun stale() = ToolResult(
+        ToolStatus.FAILED,
+        "The screen changed. Nothing was pressed. Read the current screen and decide again.",
+        buildJsonObject { put("reason", "stale_screen") }
+    )
+
     /** One guarded action on behalf of the Operator, which owns the phone while it runs. */
-    suspend fun operatorAct(name: String, args: JsonObject): ToolResult {
+    suspend fun operatorAct(name: String, args: JsonObject, observed: Observation): ToolResult {
         val call = ToolCall("operator", name, args)
         val started = clock()
         val r = try {
             withTimeout(timeoutMs) {
-                if (name in ACTUATING) actuation.withLock { checkThenAct(call) } else route(call)
+                if (name in ACTUATING) {
+                    actuation.withLock {
+                        if (!permitted(name) || !permitted("run_task")) return@withLock modeBlocked()
+                        if (generation != observed.generation) return@withLock stale()
+                        checkThenAct(call, expected = observed.context)
+                    }
+                } else {
+                    route(call)
+                }
             }
         } catch (e: TimeoutCancellationException) {
             ToolResult.failed("That took too long.")
@@ -178,7 +222,8 @@ class ToolRouter(
 
     private fun resolve(id: String, r: ToolResult) {
         heldSkills.remove(id)
-        waiters.remove(id)?.complete(r)
+        val waiter = waiters.remove(id) ?: return
+        waiter.complete(r)
         activity.pending(emptyList())
         onResolved(id)
     }
@@ -194,23 +239,56 @@ class ToolRouter(
         ToolResult.failed("Couldn't do that: ${e.message ?: e::class.simpleName}")
     }
 
+    private fun permitted(tool: String) = BuildCapabilities.allows(tool) && when (controlMode()) {
+        ControlMode.GUIDE -> tool in GUIDANCE
+        ControlMode.DIRECT -> tool !in MULTI_STEP
+        ControlMode.APPROVAL -> true
+    }
+
+    private fun modeBlocked() = ToolResult.blocked("This action is outside the selected control mode.")
+
     private suspend fun route(call: ToolCall): ToolResult {
+        if (!permitted(call.name)) return modeBlocked()
         val a = call.args
         return when (call.name) {
-            "read_screen" -> screenResult(phone.readScreen(a.bool("interactive_only") ?: false))
+            "read_screen" -> actuation.withLock {
+                val interactive = a.bool("interactive_only") ?: false
+                val read = phone.readScreen(interactive)
+                lastDirect = Binding(read, generation, interactive)
+                screenResult(read)
+            }
 
-            "wait_for" -> screenResult(phone.waitFor(a.str("text"), (a.long("timeout_ms") ?: 3_000).coerceIn(0, 8_000)))
+            "wait_for" -> actuation.withLock {
+                val text = a.str("text")
+                val read = phone.waitFor(text, (a.long("timeout_ms") ?: 3_000).coerceIn(0, 8_000))
+                lastDirect = Binding(read, generation)
+                if (text == null || read.has(text)) screenResult(read) else ToolResult.failed("Expected text did not appear.")
+            }
 
             "task_status" -> tasks?.status(a.str("task_id").orEmpty()) ?: noTasks()
 
             "stop_task" -> {
-                cancelConfirmations()
+                if (a.str("task_id") == null) cancelConfirmations()
                 tasks?.stop(a.str("task_id")) ?: noTasks()
             }
 
             "run_task" -> {
                 val goal = a.str("goal") ?: return missing("goal")
-                tasks?.run(goal) ?: noTasks()
+                val plan = TaskPlan.parse(a["checks"]) ?: return ToolResult.failed("Use one to eight visible control checks.")
+                val runner = tasks ?: return noTasks()
+                val replace = a.str("replace_task_id")
+                if (replace != null && runner.paused(replace)) {
+                    if (goal.length > 200 || MemoryStore.isSecret(goal)) return ToolResult.blocked("Restate the task briefly without private details.")
+                    actuation.withLock {
+                        if (broker.hasPending()) return@withLock waiting()
+                        if (!canAct() || effects?.needsReview?.value == true) return@withLock ToolResult.blocked("Review the previous action before resuming.")
+                        hold(HeldAction("run_task", emptyMap(), "Resume $replace and recheck progress for $goal?", false)) {
+                            if (!runner.paused(replace) || !canAct()) ToolResult.cancelled() else runner.run(goal, plan, replace, resumeApproved = true)
+                        }
+                    }
+                } else {
+                    runner.run(goal, plan, replace)
+                }
             }
 
             "annotate" -> {
@@ -221,7 +299,12 @@ class ToolRouter(
                 annotate?.invoke(target, hint) ?: ToolResult.failed("Can't show a hint here.")
             }
 
-            "look_at_screen" -> snapshots?.lookAtScreen(a.str("reason")) ?: ToolResult.failed("Screenshots aren't available yet.")
+            "look_at_screen" -> actuation.withLock {
+                val before = Binding(phone.peekScreen(), generation)
+                val result = snapshots?.lookAtScreen(a.str("reason")) ?: return@withLock ToolResult.failed("Screenshots aren't available yet.")
+                if (result.status == ToolStatus.DONE) lastDirect = before
+                result
+            }
 
             "end_session" -> {
                 onEndSession()
@@ -235,6 +318,10 @@ class ToolRouter(
             "whats_happening" -> ToolResult.done("Here's what I'm doing now.", activity.state.value.toJson())
 
             "forget_conversation" -> {
+                tasks?.stop(null)
+                cancelConfirmations()
+                lastDirect = null
+                skillFor.values.distinct().forEach { it.clearTransient() }
                 forgetConversation()
                 ToolResult.done("Forgotten. This conversation won't be remembered.")
             }
@@ -243,7 +330,17 @@ class ToolRouter(
 
             in ACTUATING -> {
                 if (tasks?.running == true) return ToolResult.blocked("A background task is using the phone. Say stop to cancel it.")
-                actuation.withLock { checkThenAct(call) }
+                actuation.withLock {
+                    if (tasks?.running == true) return@withLock ToolResult.blocked("A background task is using the phone.")
+                    val observed = lastDirect?.takeUnless { call.name == "open_app" || call.name == "go" }
+                    if (observed != null && observed.generation != generation) return@withLock stale()
+                    val result = checkThenAct(call, expected = observed?.context, interactive = observed?.interactiveOnly == true)
+                    if (result.status == ToolStatus.DONE && canAct()) {
+                        val read = phone.peekScreen()
+                        if (read.text == result.screenAfter || read.withHints() == result.screenAfter) lastDirect = Binding(read, generation)
+                    }
+                    result
+                }
             }
 
             in skillFor -> runSkill(skillFor.getValue(call.name), call)
@@ -275,12 +372,23 @@ class ToolRouter(
 
     private fun memoryOff() = ToolResult.failed("Max notes are turned off in Settings.")
 
-    private suspend fun checkThenAct(call: ToolCall, edge: MapPath? = null): ToolResult {
+    private suspend fun checkThenAct(call: ToolCall, edge: MapPath? = null, expected: ScreenContext? = null, interactive: Boolean = false): ToolResult {
         val a = call.args
         // Also stops the agent from pressing its own Approve button.
         if (broker.hasPending()) return ToolResult.blocked("Waiting for the user to confirm the last question.")
+        if (!permitted(call.name)) return modeBlocked()
+        if (!canAct()) return ToolResult.blocked("Phone control is paused.")
+        if (call.name != "do_steps") delay(actionDelay())
+        currentCoroutineContext().ensureActive()
+        if (!permitted(call.name)) return modeBlocked()
+        if (!canAct()) return ToolResult.blocked("Phone control is paused.")
+        // Rebind the controller's node IDs only to an equivalent observation.
+        val current = if (expected == null) phone.peekScreen() else phone.readScreen(interactive)
+        if (expected != null && !expected.matches(current)) return stale()
+        val origin = if (interactive) phone.peekScreen() else current
+        val bound = ScreenContext(origin)
+        generation++
         if (call.name == "do_steps") return doSteps(call.id, a)
-        delay(actionDelay())
         if (edge != null && phone.peekScreen().mapId != edge.from) return ToolResult.failed("The app changed before the tap.")
         if (call.name == "fill_form") {
             markActionStart()
@@ -311,6 +419,7 @@ class ToolRouter(
         } else {
             activity.location(info?.packageName)
         }
+        if (!origin.secure && !bound.matches(phone.peekScreen())) return stale()
         val text = a.str("text")
         val ctx = ActionContext(
             tool = call.name,
@@ -326,9 +435,8 @@ class ToolRouter(
             is Verdict.Block -> ToolResult.blocked(v.message)
 
             is Verdict.Hold -> {
-                if (!approvalRequired()) return act(call.name, a.toStringMap(), secretOk)
                 val q = question(call, ctx, v)
-                hold(HeldAction(call.name, a.toStringMap(), q, v.approveTap, info?.label.orEmpty(), info?.packageName))
+                hold(HeldAction(call.name, a.toStringMap(), q, v.approveTap, info?.label.orEmpty(), info?.packageName, bound))
             }
 
             Verdict.Allow -> act(call.name, a.toStringMap(), secretOk, edge = edge)
@@ -400,7 +508,7 @@ class ToolRouter(
         }
         return when (val v = formVerdict(name, value, info)) {
             is Verdict.Block -> v.message
-            is Verdict.Hold if approvalRequired() -> "The user has to agree first. Do this one on its own with ${if (info?.kind == FieldKind.TEXT) "type_text" else "tap"}."
+            is Verdict.Hold -> "The user has to agree first. Do this one on its own with ${if (info?.kind == FieldKind.TEXT) "type_text" else "tap"}."
             else -> phone.fillField(info?.id ?: name, value, info.secret(name)).let { o -> if (o.ok) null else o.summary }
         }
     }
@@ -413,7 +521,7 @@ class ToolRouter(
             ActionContext(
                 tool = if (typing) "type_text" else "tap",
                 packageName = info?.packageName,
-                label = if (typing) name else "$name ${info?.label.orEmpty()} $value",
+                label = if (typing) name else "$name ${info.label.orEmpty()} $value",
                 targetPassword = info.secret(name),
                 secureScreen = info?.secureScreen ?: false,
                 textFromUser = broker.userSaid(value)
@@ -428,8 +536,8 @@ class ToolRouter(
         val verdicts = listOf("tap", "fill_form").map { guard.check(ActionContext(it, b.packageName, b.label, submit = true, secureScreen = b.secureScreen)) }
         verdicts.firstNotNullOfOrNull { it as? Verdict.Block }?.let { return ToolResult(ToolStatus.BLOCKED, it.message, data) }
         val hold = verdicts.firstNotNullOfOrNull { it as? Verdict.Hold }
-        if (hold != null && approvalRequired()) {
-            val r = hold(HeldAction("tap", mapOf("target" to id), "Everything is filled in. Press \"${b.label}\"? ${hold.message}", hold.approveTap, b.label, b.packageName))
+        if (hold != null) {
+            val r = hold(HeldAction("tap", mapOf("target" to id), "Everything is filled in. Press \"${b.label}\"? ${hold.message}", hold.approveTap, b.label, b.packageName, ScreenContext(phone.peekScreen())))
             return r.copy(data = JsonObject(r.data.orEmpty() + data))
         }
         return act("tap", mapOf("target" to id)).let { if (it.status == ToolStatus.DONE) it.copy(summary = "Filled the form and pressed \"${b.label}\".", data = data) else it }
@@ -437,15 +545,23 @@ class ToolRouter(
 
     /** Same rules as [checkThenAct], for work that doesn't go through the screen. */
     private suspend fun runSkill(skill: Skill, call: ToolCall): ToolResult = try {
-        when (val step = skill.prepare(call.name, call.args, broker::userSaid)) {
-            is Step.Result -> step.result
+        if (broker.hasPending()) {
+            waiting()
+        } else {
+            when (val step = skill.prepare(call.name, call.args, broker::userSaid)) {
+                is Step.Result -> step.result
 
-            is Step.Run -> if (broker.hasPending()) waiting() else actuation.withLock { step.run() }
-
-            is Step.Ask -> when {
-                broker.hasPending() -> waiting()
-                !approvalRequired() && !step.always -> actuation.withLock { step.run() }
-                else -> hold(HeldAction(call.name, emptyMap(), step.question, false), step.run)
+                is Step.Run, is Step.Ask -> actuation.withLock {
+                    currentCoroutineContext().ensureActive()
+                    when {
+                        !permitted(call.name) -> modeBlocked()
+                        call.name != "set_alarm" && !canConfirm() -> ToolResult.blocked("Unlock the phone and return control first.")
+                        broker.hasPending() -> waiting()
+                        step is Step.Ask -> hold(HeldAction(call.name, emptyMap(), step.question, step.approveTap), step.run)
+                        step is Step.Run && call.name == "calendar" && call.args.str("action") == "add" && effects != null -> effects.run(step.run)
+                        else -> (step as Step.Run).run()
+                    }
+                }
             }
         }
     } catch (e: NeedsAccess) {
@@ -455,6 +571,7 @@ class ToolRouter(
     private fun waiting() = ToolResult.blocked("Waiting for the user to confirm the last question.")
 
     private fun hold(action: HeldAction, skillRun: (suspend () -> ToolResult)? = null): ToolResult {
+        if (effects?.needsReview?.value == true && action.tool in TRACKED) return effects.reviewRequired()
         val id = broker.hold(action)
         skillRun?.let { heldSkills[id] = it }
         waiters[id] = CompletableDeferred()
@@ -480,43 +597,71 @@ class ToolRouter(
 
     private suspend fun confirm(a: JsonObject): ToolResult {
         val id = a.str("confirmation_id") ?: return missing("confirmation_id")
-        return when (val r = broker.confirm(id, a.str("user_words").orEmpty())) {
-            is ConfirmResult.Denied -> {
-                if (!broker.isPending(id)) resolve(id, ToolResult(ToolStatus.CANCELLED, r.reason))
-                ToolResult.blocked(r.reason)
-            }
+        return actuation.withLock {
+            currentCoroutineContext().ensureActive()
+            when (val r = broker.confirm(id, a.str("user_words").orEmpty())) {
+                is ConfirmResult.Denied -> {
+                    if (!broker.isPending(id)) resolve(id, ToolResult(ToolStatus.CANCELLED, r.reason))
+                    ToolResult.blocked(r.reason)
+                }
 
-            is ConfirmResult.Approved -> {
-                val skillRun = heldSkills.remove(id)
-                val result = actuation.withLock {
-                    if (skillRun != null) {
-                        skillRun()
-                    } else if (unchanged(r.action)) {
-                        act(r.action.tool, r.action.args, secretOk = true, approved = true)
-                    } else {
-                        ToolResult.failed("The screen changed since the user was asked, so nothing was done. Read the screen and ask again.")
+                is ConfirmResult.Approved -> {
+                    val skillRun = heldSkills.remove(id)
+                    var result = ToolResult.cancelled()
+                    try {
+                        val action = r.action
+                        val dispatch: suspend () -> ToolResult = {
+                            when {
+                                !permitted(action.tool) -> modeBlocked()
+
+                                !canConfirm() || !waiters.containsKey(id) -> ToolResult.blocked("Approval is no longer active.")
+
+                                skillRun != null -> skillRun()
+
+                                !canAct() || !unchanged(action) -> ToolResult.blocked("The screen changed. Review it and ask again.")
+
+                                !canAct() || !waiters.containsKey(id) -> ToolResult.blocked("Phone control is paused.")
+
+                                else -> {
+                                    generation++
+                                    act(action.tool, action.args, secretOk = true, approved = true)
+                                }
+                            }
+                        }
+                        result = if (effects != null && action.tool in TRACKED) effects.run(dispatch) else dispatch()
+                        if (skillRun == null && result.status == ToolStatus.DONE && canAct()) {
+                            val read = phone.peekScreen()
+                            if (read.text == result.screenAfter || read.withHints() == result.screenAfter) lastDirect = Binding(read, generation)
+                        }
+                        result
+                    } finally {
+                        resolve(id, result)
                     }
                 }
-                resolve(id, result)
-                result
             }
         }
     }
 
     private suspend fun unchanged(h: HeldAction): Boolean {
+        val screen = h.screen ?: return false
+        if (!screen.matches(phone.peekScreen())) return false
         val info = when (h.tool) {
             "tap_xy" -> phone.inspectAt(h.args["x"]?.toIntOrNull() ?: 0, h.args["y"]?.toIntOrNull() ?: 0)
             "swipe", "drag" -> strokeInfo(h.args["from"].orEmpty(), h.args["to"].orEmpty())
             "type_text" -> phone.inspectField(h.args["target"], broker.recentWords())
             else -> phone.inspect(h.args["target"])
         }
-        return info?.label.orEmpty() == h.label && info?.packageName == h.packageName
+        return info != null && !info.secureScreen && info.label == h.label && info.packageName == h.packageName &&
+            (!info.password || (h.tool == "type_text" && broker.userSaid(h.args["text"].orEmpty()))) &&
+            screen.matches(phone.peekScreen())
     }
 
     /** Runs an already-approved action, then checks that it actually did something (A6). */
     private suspend fun act(tool: String, a: Map<String, String>, secretOk: Boolean = false, approved: Boolean = false, edge: MapPath? = null): ToolResult {
         val before = if (tool in MUST_CHANGE) phone.peekScreen() else null
         currentCoroutineContext().ensureActive()
+        if (!permitted(tool)) return modeBlocked()
+        if (!canAct()) return ToolResult.blocked("Phone control is paused.")
         markActionStart()
         val o = when (tool) {
             "tap" -> phone.tap(a["target"] ?: return missing("target"), a["long"].toBoolean())
@@ -570,20 +715,36 @@ class ToolRouter(
             return ToolResult(ToolStatus.FAILED, o.summary, data, o.screenAfter)
         }
         val expected = a["expect"]?.takeIf { it.isNotBlank() }
-        val after = if (expected != null) phone.waitFor(expected, EXPECT_MS) else phone.readScreen(false)
+        var after = if (expected != null) phone.waitFor(expected, EXPECT_MS) else phone.readScreen(false)
+        // A cold activity may not emit its first window event until after the quiet period.
+        // Observe again without dispatching the action twice.
+        if (expected == null && before != null && !secretOk) {
+            for (pause in listOf(120L, 240L, 400L)) {
+                if (!unchangedAfter(before, after)) break
+                delay(pause)
+                if (!canAct()) return ToolResult.cancelled()
+                after = phone.readScreen(false)
+            }
+        }
         noteLocation(after)
-        if (tool == "tap" && !a["long"].toBoolean() && before?.mapId != null && before.packageName != null && after.packageName == before.packageName) {
+        if (tool == "tap" && !approved && !a["long"].toBoolean() && before?.mapId != null && before.packageName != null) {
             val node = (ScreenFormatter.resolve(a["target"].orEmpty(), before.index) as? Resolution.Found)?.node
-            if (node != null) phone.maps?.recordTap(before.packageName, before.mapId, node, after.mapId, edge?.to)
+            val destination = after.mapId?.takeIf {
+                !after.secure && after.packageName == before.packageName && (expected == null || after.has(expected))
+            }
+            if (node != null) phone.maps?.recordTap(before.packageName, before.mapId, node, destination, edge?.to)
         }
         if (expected != null && !after.has(expected)) {
             return ToolResult(ToolStatus.FAILED, "${o.summary.trimEnd('.')}, but \"$expected\" didn't appear.", screenAfter = after.text.takeUnless { after.secure })
         }
-        if (before != null && !after.secure && after.packageName == before.packageName && after.hash == before.hash && !(secretOk && tool == "type_text")) {
+        if (before != null && unchangedAfter(before, after) && !(secretOk && tool == "type_text")) {
             return ToolResult(ToolStatus.FAILED, "${o.summary.trimEnd('.')}, but nothing changed on screen.", screenAfter = after.text)
         }
         return ToolResult.done(o.summary, screenAfter = after.withHints().takeUnless { after.secure })
     }
+
+    private fun unchangedAfter(before: ScreenRead, after: ScreenRead) = !after.secure &&
+        after.packageName == before.packageName && after.hash == before.hash && before.window == after.window
 
     /** Re-resolve each known control under the existing actuation lock. A mismatch ends replay. */
     private suspend fun navigateApp(target: String): ToolResult {
@@ -597,7 +758,7 @@ class ToolRouter(
             val id = read.index.entries.singleOrNull { (_, node) ->
                 node.clickable && !node.editable && AppMapStore.control(node) == edge.control
             }?.key ?: return ToolResult.failed("The saved control is missing or ambiguous.")
-            val step = checkThenAct(ToolCall("map", "tap", buildJsonObject { put("target", id) }), edge)
+            val step = checkThenAct(ToolCall("map", "tap", buildJsonObject { put("target", id) }), edge, ScreenContext(read))
             if (step.status != ToolStatus.DONE) return step
             read = phone.readScreen(false)
             if (read.packageName != pkg || read.mapId != edge.to || read.secure) return ToolResult.failed("The saved route changed. Read the screen.")
@@ -666,11 +827,12 @@ class ToolRouter(
                     val expected = fixed.str("text")
                     if (expected != null && !read.has(expected)) ToolResult.failed("Expected text did not appear.") else screenResult(read)
                 } else {
-                    checkThenAct(ToolCall("$callId.$i", tool, fixed)).also {
+                    checkThenAct(ToolCall("$callId.$i", tool, fixed), expected = ScreenContext(latest)).also {
                         latest = phone.readScreen(false)
                     }
                 }
                 results += stepJson(tool, r.status == ToolStatus.DONE, r.summary)
+                if (r.data?.str("reason") == "stale_screen") return r
                 if (r.status == ToolStatus.NEEDS_CONFIRMATION) {
                     val data = buildJsonObject {
                         r.data?.forEach { (k, v) -> put(k, v) }
@@ -732,7 +894,7 @@ class ToolRouter(
     /** Pressing Send after typing follows the rules for tapping Send. [approved]: the user has agreed to this very submit. */
     private fun mayPress(label: String, pkg: String?, approved: Boolean): Boolean = when (guard.check(ActionContext("tap", pkg, label))) {
         Verdict.Allow -> true
-        is Verdict.Hold -> approved || !approvalRequired()
+        is Verdict.Hold -> approved
         is Verdict.Block -> false
     }
 
@@ -787,6 +949,10 @@ class ToolRouter(
         )
 
         /** What a batch may run, one guarded step at a time. */
+        private val TRACKED = ACTUATING + setOf("email_send", "send_sms", "phone_call", "notifications", "web_click", "web_fill", "web_type", "vault_delete")
+        private val GUIDANCE = setOf("read_screen", "wait_for", "annotate", "whats_happening", "stop_task", "task_status", "end_session")
+        private val MULTI_STEP = setOf("run_task", "do_steps", "navigate_app", "play_game", "code_task", "routine", "reminder")
+
         val STEP_TOOLS = setOf("tap", "tap_xy", "type_text", "press_key", "scroll", "scroll_until", "swipe", "long_press", "double_tap", "go", "open_app", "wait_for")
 
         /** Actuating tools whose result must visibly change the screen (A6). */
@@ -806,6 +972,7 @@ class ToolRouter(
             "calendar",
             "find_contact",
             "phone_call",
+            "draft_sms",
             "send_sms",
             "set_alarm",
             "navigate",

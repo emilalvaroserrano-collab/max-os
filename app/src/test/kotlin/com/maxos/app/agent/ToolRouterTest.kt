@@ -1,5 +1,6 @@
 package com.maxos.app.agent
 
+import com.maxos.app.storage.ControlMode
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
@@ -22,10 +23,10 @@ class ToolRouterTest {
     private var n = 0
     private val resolved = ArrayList<String>()
 
-    private fun TestScope.router(approval: () -> Boolean = { true }): ToolRouter {
+    private fun TestScope.router(mode: () -> ControlMode = { ControlMode.APPROVAL }): ToolRouter {
         val clock = { testScheduler.currentTime }
         broker = ConfirmationBroker(clock)
-        return ToolRouter(phone, realGuard(), broker, Ledger(clock), backgroundScope, onResolved = { resolved += it }, approvalRequired = approval)
+        return ToolRouter(phone, realGuard(), broker, Ledger(clock), backgroundScope, onResolved = { resolved += it }, controlMode = mode)
     }
 
     private fun call(name: String, args: String = "{}") = ToolCall("id${n++}", name, Json.parseToJsonElement(args) as JsonObject)
@@ -82,7 +83,35 @@ class ToolRouterTest {
         val id = r.execute(call("tap", """{"target":"n5"}""")).data!!.str("confirmation_id")
         broker.noteUserTranscript("yes")
         phone.label = "Send to everyone"
-        assertEquals(ToolStatus.FAILED, r.execute(call("confirm_action", """{"confirmation_id":"$id","user_words":"yes"}""")).status)
+        assertEquals(ToolStatus.BLOCKED, r.execute(call("confirm_action", """{"confirmation_id":"$id","user_words":"yes"}""")).status)
+        assertTrue(phone.log.isEmpty())
+    }
+
+    @Test fun sameSendButtonInAnotherConversationCannotReuseApproval() = runTest {
+        val r = router()
+        phone.pkg = "com.whatsapp"
+        phone.label = "Send"
+        var recipient = "Kim"
+        val original = phone.screen
+        phone.screen = { original().copy(text = recipient) }
+        val held = r.execute(call("tap", """{"target":"n5"}"""))
+        val id = held.data!!.str("confirmation_id")
+        recipient = "Ana"
+        broker.noteUserTranscript("yes")
+        val result = r.execute(call("confirm_action", """{"confirmation_id":"$id"}"""))
+        assertEquals(ToolStatus.BLOCKED, result.status)
+        assertTrue(phone.log.isEmpty())
+    }
+
+    @Test fun staleCoordinatesAfterRotationAreRejected() = runTest {
+        val r = router()
+        var rotation = 0
+        val original = phone.screen
+        phone.screen = { original().copy(window = com.maxos.app.coworkers.WindowContext(5, 0, rotation, 500, 500)) }
+        r.execute(call("read_screen"))
+        rotation = 2
+        val result = r.execute(call("tap_xy", """{"x":3,"y":2}"""))
+        assertEquals("stale_screen", result.data!!.str("reason"))
         assertTrue(phone.log.isEmpty())
     }
 
@@ -139,11 +168,13 @@ class ToolRouterTest {
     }
 
     @Test
-    fun fullControlActsWithoutAskingButKeepsHardBlocks() = runTest {
-        val r = router { false }
+    fun taskModeKeepsHoldsAndHardBlocks() = runTest {
+        val r = router()
         phone.pkg = "com.whatsapp"
         phone.label = "Send"
-        assertEquals(ToolStatus.DONE, r.execute(call("tap", """{"target":"n5"}""")).status)
+        val held = r.execute(call("tap", """{"target":"n5"}"""))
+        assertEquals(ToolStatus.NEEDS_CONFIRMATION, held.status)
+        r.declined(held.data!!.str("confirmation_id")!!)
         phone.pkg = "com.maxos.app"
         assertEquals(ToolStatus.BLOCKED, r.execute(call("tap", """{"target":"n1"}""")).status)
         phone.pkg = "com.google.android.permissioncontroller"
@@ -152,17 +183,23 @@ class ToolRouterTest {
         phone.pkg = "com.example"
         phone.password = true
         assertEquals(ToolStatus.BLOCKED, r.execute(call("type_text", """{"text":"made-up"}""")).status)
-        assertEquals(listOf("tap n5"), phone.log)
+        assertTrue(phone.log.isEmpty())
     }
 
     @Test
     fun switchingModeAppliesToTheNextAction() = runTest {
-        var approval = false
-        val r = router { approval }
+        var mode = ControlMode.GUIDE
+        val r = router { mode }
+        assertEquals(ToolStatus.DONE, r.execute(call("read_screen")).status)
+        for (name in ToolRouter.ACTUATING + ToolRouter.SKILLS + setOf("run_task", "confirm_action", "look_at_screen")) {
+            assertEquals(name, ToolStatus.BLOCKED, r.execute(call(name)).status)
+        }
+        mode = ControlMode.DIRECT
+        assertEquals(ToolStatus.BLOCKED, r.execute(call("do_steps")).status)
+        assertEquals(ToolStatus.BLOCKED, r.execute(call("run_task")).status)
         phone.label = "Delete"
-        assertEquals(ToolStatus.DONE, r.execute(call("tap", """{"target":"n1"}""")).status)
-        approval = true
         assertEquals(ToolStatus.NEEDS_CONFIRMATION, r.execute(call("tap", """{"target":"n1"}""")).status)
+        assertTrue(phone.log.isEmpty())
     }
 
     @Test

@@ -3,11 +3,11 @@ package com.maxos.app.skills
 import com.maxos.app.agent.ToolResult
 import com.maxos.app.agent.int
 import com.maxos.app.agent.str
-import com.maxos.app.storage.MemoryStore
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.UUID
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -19,33 +19,85 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 /** Calendar, contacts, calls, texts, alarms and maps without tapping through their screens. */
-class DirectSkill(private val apps: PhoneApps, private val now: () -> LocalDateTime = LocalDateTime::now) : Skill {
-    override val tools = setOf("calendar", "find_contact", "phone_call", "send_sms", "set_alarm", "navigate")
+class DirectSkill(private val apps: PhoneApps, private val mail: GmailSkill? = null, private val now: () -> LocalDateTime = LocalDateTime::now) : Skill {
+    private class Draft(val person: Person, val text: String, val sourceId: String? = null, val id: String = UUID.randomUUID().toString())
+
+    @Volatile private var draft: Draft? = null
+
+    override fun clearTransient() {
+        draft = null
+    }
+
+    override val tools = setOf("calendar", "find_contact", "phone_call", "draft_sms", "send_sms", "set_alarm", "navigate")
 
     override suspend fun prepare(tool: String, args: JsonObject, userSaid: (String) -> Boolean): Step = when (tool) {
         "calendar" -> calendar(args)
 
         "find_contact" -> findContact(args.str("name") ?: return failed("Who?"))
 
-        "phone_call" -> reach(args, userSaid) { who, unknown ->
-            Step.Ask("Call ${who.shown()}?", unknown) {
+        "phone_call" -> reach(args) { who ->
+            Step.Ask("Call ${who.shown()}?") {
                 apps.call(who.number)
                 ToolResult.done("Calling ${who.name}.")
             }
         }
 
-        "send_sms" -> {
+        "draft_sms" -> {
+            // Invalidate the old recipient even when resolving the replacement fails.
+            draft = null
             val text = args.str("text") ?: return failed("What should the message say?")
-            reach(args, userSaid) { who, unknown ->
-                Step.Ask("Text ${who.shown()}: \"$text\"?", unknown || MemoryStore.isSecret(text) || hasCode(text)) {
-                    if (apps.text(who.number, text)) ToolResult.done("Sent to ${who.name}.") else ToolResult.failed("The phone couldn't send it.")
+            val source = args.str("source_id")
+            if ("source_id" in args && (source == null || mail?.containsQuote(source, text) != true)) {
+                return failed("Read the selected email again and use an exact excerpt without codes.")
+            }
+            reach(args) { who ->
+                val next = Draft(who, text, source)
+                draft = next
+                Step.Result(
+                    ToolResult.done(
+                        "Draft ready for review. Nothing was sent.",
+                        buildJsonObject {
+                            put("draft_id", next.id)
+                            put("recipient", who.shown())
+                            put("text", hideCodes(text))
+                        }
+                    )
+                )
+            }
+        }
+
+        "send_sms" -> {
+            if ("draft_id" in args) {
+                val current = draft ?: return failed("No current SMS draft. Prepare it again.")
+                if (current.id != args.str("draft_id") || "to" in args || "text" in args) {
+                    return failed("The draft changed. Review the current recipient and message.")
                 }
+                send(current)
+            } else {
+                val text = args.str("text") ?: return failed("What should the message say?")
+                reach(args) { who -> send(Draft(who, text)) }
             }
         }
 
         "set_alarm" -> alarm(args)
 
         else -> navigate(args)
+    }
+
+    private fun send(message: Draft): Step {
+        // Consume the draft before asking. The broker is the only way to execute it.
+        draft = null
+        val who = message.person
+        return Step.Ask("Text ${who.shown()}: \"${hideCodes(message.text)}\"?") {
+            if (message.sourceId != null && mail?.containsQuote(message.sourceId, message.text) != true) {
+                return@Ask ToolResult.blocked("The selected email changed. Review a new draft.")
+            }
+            if (apps.text(who.number, message.text)) {
+                ToolResult.done("The phone reported all parts sent to ${who.name}. Delivery is unconfirmed.")
+            } else {
+                ToolResult.failed("Could not verify the send. Check your messages before retrying.")
+            }
+        }
     }
 
     private suspend fun findContact(name: String): Step {
@@ -62,18 +114,18 @@ class DirectSkill(private val apps: PhoneApps, private val now: () -> LocalDateT
     }
 
     /** Finds exactly one number for `to`, so the question names who is really being contacted. */
-    private suspend fun reach(args: JsonObject, userSaid: (String) -> Boolean, then: (Person, unknown: Boolean) -> Step): Step {
+    private suspend fun reach(args: JsonObject, then: (Person) -> Step): Step {
         val to = args.str("to") ?: return failed("Who should I contact?")
         if (NUMBER.matches(to)) {
             val known = runCatching { apps.people(to) }.getOrDefault(emptyList()).firstOrNull()
-            return then(known ?: Person(to, to, "number"), known == null && !userSaid(to))
+            return then(known ?: Person(to, to, "number"))
         }
         val found = apps.people(to)
         val exact = found.filter { it.name.equals(to, ignoreCase = true) }.ifEmpty { found }
         return when {
             exact.isEmpty() -> failed("No contact called $to. Ask for the number.")
 
-            exact.size == 1 -> then(exact[0], false)
+            exact.size == 1 -> then(exact[0])
 
             else -> Step.Result(
                 ToolResult.failed(
@@ -91,8 +143,11 @@ class DirectSkill(private val apps: PhoneApps, private val now: () -> LocalDateT
             val allDay = a.str("start")!!.length == DATE_LENGTH
             val end = time(a.str("end"))?.takeIf { it > start } ?: if (allDay) start.plusDays(1) else start.plusHours(1)
             return Step.Run {
-                val ok = apps.addEvent(Event(title, start, end, allDay, a.str("place").orEmpty()))
-                if (ok) ToolResult.done("Added \"$title\" on ${start.spoken()}.") else ToolResult.failed("No calendar on this phone can be changed.")
+                when (apps.addEvent(Event(title, start, end, allDay, a.str("place").orEmpty()))) {
+                    EventWrite.VERIFIED -> ToolResult.done("Added \"$title\" on ${start.spoken()}.")
+                    EventWrite.UNAVAILABLE -> ToolResult.blocked("No calendar on this phone can be changed.")
+                    EventWrite.UNKNOWN -> ToolResult.failed("Check the calendar before retrying. The event could not be verified.")
+                }
             }
         }
         val from = time(a.str("start")) ?: now()
@@ -105,9 +160,9 @@ class DirectSkill(private val apps: PhoneApps, private val now: () -> LocalDateT
                     putJsonArray("events") {
                         events.take(30).forEach { e ->
                             addJsonObject {
-                                put("title", e.title.take(120))
+                                put("title", hideCodes(e.title).take(120))
                                 put("when", if (e.allDay) "${e.start.toLocalDate()}, all day" else "${e.start.spoken()} to ${e.end.spoken()}")
-                                if (e.place.isNotBlank()) put("place", e.place.take(120))
+                                if (e.place.isNotBlank()) put("place", hideCodes(e.place).take(120))
                             }
                         }
                     }
@@ -147,8 +202,6 @@ class DirectSkill(private val apps: PhoneApps, private val now: () -> LocalDateT
 
         /** Calendar.SUNDAY is 1. */
         private val DAYS = mapOf("sun" to 1, "mon" to 2, "tue" to 3, "wed" to 4, "thu" to 5, "fri" to 6, "sat" to 7)
-
-        fun hasCode(text: String) = Regex("(^|\\D)\\d{4,8}(\\D|$)").containsMatchIn(text) && Regex("(?i)\\b(code|verification|verify|login|log-in)\\b").containsMatchIn(text)
 
         /** Accepts 2026-12-24T18:30 or 2026-12-24. */
         fun time(s: String?): LocalDateTime? = s?.let {

@@ -4,13 +4,11 @@ import android.content.Context
 import com.maxos.app.BuildConfig
 import com.maxos.app.audio.AudioEngine
 
-/** How Max handles actions that SafetyGuard would normally hold for approval. */
-enum class ControlMode {
-    /** Sensitive actions are held until the user says an explicit yes (payments also need a tap). */
-    APPROVAL,
-
-    /** The user chose full control: holds run immediately; hard blocks still apply. */
-    AUTONOMOUS
+/** Legacy AUTONOMOUS preferences fall back to APPROVAL on upgrade. */
+enum class ControlMode(val instruction: String) {
+    APPROVAL("Work on this. You may plan and run tasks. Always wait for required approvals."),
+    DIRECT("Do this. Use individual tools only. No background tasks, learned navigation or batches."),
+    GUIDE("Show me. Read and annotate only. Explain how to use controls without touching them.")
 }
 
 /** How hard the planner thinks about each step of a longer phone task. */
@@ -29,8 +27,6 @@ class AgentSettings(context: Context) {
         set(value) {
             prefs.edit().putString(KEY_MODE, value.name).apply()
         }
-
-    val approvalRequired: Boolean get() = controlMode == ControlMode.APPROVAL
 
     var actionDelayMs: Long
         get() = prefs.getLong("action_delay_ms", 0L).coerceIn(0L, 1000L)

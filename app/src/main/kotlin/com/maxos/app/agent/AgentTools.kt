@@ -16,7 +16,9 @@ import com.maxos.app.observer.ObserverStatus
 import com.maxos.app.skills.Skill
 import com.maxos.app.skills.TeachRecorder
 import com.maxos.app.skills.WatchSkill
+import com.maxos.app.storage.ControlMode
 import com.maxos.app.storage.ConversationStore
+import com.maxos.app.storage.EffectJournal
 import com.maxos.app.storage.MemoryStore
 import com.maxos.app.storage.SavedActivity
 import com.maxos.app.storage.SavedTask
@@ -41,7 +43,9 @@ class AgentTools(
     private val sendImage: (ByteArray) -> Unit,
     private val saveUsage: (Usage) -> Unit,
     endSession: () -> Unit,
-    approvalRequired: () -> Boolean = { true },
+    private val effects: EffectJournal? = null,
+    withinBudget: () -> Boolean = { true },
+    private val controlMode: () -> ControlMode = { ControlMode.APPROVAL },
     private val memory: MemoryStore? = null,
     private val conversation: ConversationStore? = null,
     skills: List<Skill> = emptyList(),
@@ -71,8 +75,10 @@ class AgentTools(
         )
     }
     private val operator = Operator(
-        phone = phone,
         brain = brain,
+        clock = clock,
+        withinBudget = withinBudget,
+        paused = conversation?.activity()?.tasks.orEmpty(),
         scope = scope,
         notify = { text ->
             pushUpdate(text)
@@ -88,11 +94,14 @@ class AgentTools(
         send = sendImage,
         tell = pushUpdate,
         openCamera = { !locked() && openCamera() },
-        canSeeScreen = { !locked() && MaxOsAccessibilityService.instance.value != null && android.os.Build.VERSION.SDK_INT >= 30 }
+        canSeeScreen = { controlMode() != ControlMode.GUIDE && !state.value.takenOver && !locked() && MaxOsAccessibilityService.instance.value != null && android.os.Build.VERSION.SDK_INT >= 30 }
     )
     private val router = ToolRouter(
         phone, guard, broker, ledger, scope,
         tasks = operator,
+        effects = effects,
+        canConfirm = { !locked() && !state.value.takenOver },
+        canAct = { !locked() && !state.value.takenOver && MaxOsAccessibilityService.instance.value != null },
         actionDelay = actionDelay,
         annotate = { target, hint ->
             val service = MaxOsAccessibilityService.instance.value
@@ -106,7 +115,7 @@ class AgentTools(
         onResolved = { id ->
             state.update { if (it.confirmation?.id == id) it.copy(confirmation = null, awaitingConfirmation = false) else it }
         },
-        approvalRequired = approvalRequired,
+        controlMode = controlMode,
         memory = memory,
         skills = skills + watch,
         activity = activity,
@@ -132,7 +141,7 @@ class AgentTools(
                 if (conversation == null || s.privateScreen) return@collect
                 // Open tasks must survive a restart (A7); actions need not.
                 val next = SavedActivity(
-                    tasks = s.tasks.map { SavedTask(it.id, it.goal, it.step, it.maxSteps) },
+                    tasks = s.tasks.map { SavedTask(it.id, it.goal, it.step, it.maxSteps, it.revision, it.verified) },
                     studio = s.studio?.what,
                     browser = s.browser?.what,
                     pending = s.pending.map { "expired" }
@@ -151,11 +160,13 @@ class AgentTools(
     override val workingIn get() = if (operator.running || acting.get() > 0) MaxOsAccessibilityService.instance.value?.currentApp else null
 
     override suspend fun execute(call: ToolCall): ToolResult {
+        if (!BuildCapabilities.allows(call.name)) return ToolResult.blocked("This build only supports connected tools.")
         if (MaxOsAccessibilityService.instance.value == null && call.name !in ToolRouter.OFF_SCREEN) {
             DiagLog.log { "a11y off" }
             return ToolResult.failed("Phone control is off: the user has to turn on Max OS in Accessibility settings (Max, gear, Phone control). Until then you can't see or touch the screen.")
         }
-        if (locked() && call.name in ToolRouter.SKILLS && call.name != "set_alarm") return ToolResult.blocked("The phone is locked. Ask the user to unlock it first.")
+        if (state.value.takenOver && call.name != "end_session") return ToolResult.blocked("The user has control.")
+        if (locked() && (call.name in ToolRouter.PHONE || call.name == "run_task" || (call.name in ToolRouter.SKILLS && call.name != "set_alarm"))) return ToolResult.blocked("The phone is locked. Ask the user to unlock it first.")
         if (call.name !in ToolRouter.ACTUATING) return router.execute(call).also { observe(call, it) }
         acting.incrementAndGet()
         return try {
@@ -165,11 +176,9 @@ class AgentTools(
         }
     }
 
-    /** Only the tool name, status and our own summary; never the arguments. Screen tools' summaries are masked. */
+    /** Questions and results can include private content, including draft bodies. */
     private fun observe(call: ToolCall, result: ToolResult) {
-        val o = observer ?: return
-        val summary = if (call.name in ToolRouter.PHONE) DiagLog.mask(result.summary) else result.summary
-        o.toolDone(call.name, result.status.wire, summary)
+        observer?.toolDone(call.name, result.status.wire, "")
     }
 
     override fun cancel(ids: List<String>) = router.cancel(ids)
@@ -178,7 +187,15 @@ class AgentTools(
         if (!broker.hasPending()) operator.stop(null)
     }
 
+    override fun steer() {
+        watch.stop()
+        MaxOsAccessibilityService.instance.value?.clearHint()
+        router.cancelAll(clearDrafts = false)
+        TeachRecorder.active = null
+    }
+
     override fun takeOver() {
+        watch.stop()
         MaxOsAccessibilityService.instance.value?.clearHint()
         router.cancelAll()
         TeachRecorder.active = null
@@ -187,7 +204,7 @@ class AgentTools(
     fun showFeed(source: String) {
         if (source == "off") {
             watch.stop()
-        } else if (state.value.ready && !state.value.takenOver && !locked()) {
+        } else if (BuildCapabilities.allows("watch") && controlMode() != ControlMode.GUIDE && state.value.ready && !state.value.takenOver && !locked()) {
             watch.start(source)
         }
     }
@@ -252,11 +269,6 @@ class AgentTools(
             router.declined(id)
             pushUpdate("The user tapped Cancel for confirmation_id=$id. Nothing was done.")
         }
-    }
-
-    /** Settings changed mid-session. Turning approvals off drops any question still on screen. */
-    fun onControlModeChanged(autonomous: Boolean) {
-        if (autonomous) router.cancelConfirmations()
     }
 
     fun shutdown() {

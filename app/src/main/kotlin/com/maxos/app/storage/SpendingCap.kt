@@ -17,13 +17,11 @@ class SpendingCap(
             save(MONTH, value.coerceIn(0f, 1_000_000f))
         }
 
-    private var spentDay = 0f
-    private var spentMonth = 0f
-    private var day = -1L
-    private var month = -1
-
+    @Synchronized
     fun state(): String {
-        roll()
+        val (day, month) = periods()
+        val spentDay = load(day) ?: 0f
+        val spentMonth = load(month) ?: 0f
         return when {
             spentDay >= daily || spentMonth >= monthly -> "stop"
             spentDay >= daily * .8f || spentMonth >= monthly * .8f -> "warn"
@@ -31,24 +29,17 @@ class SpendingCap(
         }
     }
 
+    @Synchronized
     fun add(php: Float) {
-        roll()
-        spentDay += php.coerceAtLeast(0f)
-        spentMonth += php.coerceAtLeast(0f)
+        if (!php.isFinite() || php <= 0f) return
+        val (day, month) = periods()
+        save(day, (load(day) ?: 0f) + php)
+        save(month, (load(month) ?: 0f) + php)
     }
 
-    private fun roll() {
-        val date = java.time.Instant.ofEpochMilli(now()).atZone(java.time.ZoneId.systemDefault())
-        val d = date.toLocalDate().toEpochDay()
-        val m: Int = date.year * 12 + date.monthValue
-        if (d != day) {
-            day = d
-            spentDay = 0f
-        }
-        if (m != month) {
-            month = m
-            spentMonth = 0f
-        }
+    private fun periods(): Pair<String, String> {
+        val date = java.time.Instant.ofEpochMilli(now()).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        return "spent_day_$date" to "spent_month_${java.time.YearMonth.from(date)}"
     }
 
     companion object {

@@ -25,7 +25,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -61,7 +61,7 @@ class AndroidPhoneApps(private val context: Context) : PhoneApps {
                 out += Person(c.getString(0) ?: continue, c.getString(1) ?: continue, kind)
             }
         }
-        out.distinctBy { it.name to it.number.filter(Char::isDigit).takeLast(9) }
+        out.distinctBy { it.name to it.number.filter(Char::isDigit) }
     }
 
     override suspend fun events(from: LocalDateTime, to: LocalDateTime): List<Event> = withContext(Dispatchers.IO) {
@@ -91,7 +91,7 @@ class AndroidPhoneApps(private val context: Context) : PhoneApps {
         out.filter { !it.allDay || (it.start < to && it.end > from) }
     }
 
-    override suspend fun addEvent(event: Event): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun addEvent(event: Event): EventWrite = withContext(Dispatchers.IO) {
         context.need(Manifest.permission.READ_CALENDAR, "Calendar")
         context.need(Manifest.permission.WRITE_CALENDAR, "Calendar")
         val writable = "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ${CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR} AND ${CalendarContract.Calendars.VISIBLE} = 1"
@@ -101,7 +101,7 @@ class AndroidPhoneApps(private val context: Context) : PhoneApps {
             writable,
             null,
             "${CalendarContract.Calendars.IS_PRIMARY} DESC"
-        )?.use { if (it.moveToFirst()) it.getLong(0) else null } ?: return@withContext false
+        )?.use { if (it.moveToFirst()) it.getLong(0) else null } ?: return@withContext EventWrite.UNAVAILABLE
         val values = ContentValues().apply {
             put(CalendarContract.Events.CALENDAR_ID, calendar)
             put(CalendarContract.Events.TITLE, event.title)
@@ -112,25 +112,41 @@ class AndroidPhoneApps(private val context: Context) : PhoneApps {
             put(CalendarContract.Events.DTSTART, event.start.atZone(zone).toInstant().toEpochMilli())
             put(CalendarContract.Events.DTEND, event.end.atZone(zone).toInstant().toEpochMilli())
         }
-        context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values) != null
+        val uri = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
+            ?: return@withContext EventWrite.UNKNOWN
+        // Check the exact inserted record, including its calendar and time zone.
+        val columns = values.keySet().toTypedArray()
+        val verified = context.contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
+            cursor.moveToFirst() && columns.indices.all { i ->
+                cursor.getString(i).orEmpty() == values.getAsString(columns[i]).orEmpty()
+            }
+        } == true
+        if (verified) EventWrite.VERIFIED else EventWrite.UNKNOWN
     }
 
     override suspend fun text(number: String, message: String): Boolean {
         context.need(Manifest.permission.SEND_SMS, "Text messages")
         @Suppress("DEPRECATION")
         val sms = if (Build.VERSION.SDK_INT >= 31) context.getSystemService(SmsManager::class.java) else SmsManager.getDefault()
-        val action = "com.maxos.app.SMS_SENT.${counter.incrementAndGet()}"
+        val parts = sms.divideMessage(message)
+        if (parts.isNullOrEmpty()) return false
+        val progress = SmsProgress(parts.size)
+        val action = "com.maxos.app.SMS_SENT.${UUID.randomUUID()}"
         val sent = CompletableDeferred<Boolean>()
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, i: Intent?) {
-                sent.complete(resultCode == android.app.Activity.RESULT_OK)
+                val part = i?.getIntExtra("part", -1) ?: return
+                progress.record(part, resultCode == android.app.Activity.RESULT_OK)?.let { sent.complete(it) }
             }
         }
         ContextCompat.registerReceiver(context, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
         return try {
-            val parts = sms.divideMessage(message)
-            val report = PendingIntent.getBroadcast(context, 0, Intent(action).setPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
-            val reports = ArrayList<PendingIntent?>(parts.indices.map { if (it == parts.lastIndex) report else null })
+            val reports = ArrayList(
+                parts.indices.map { part ->
+                    val receipt = Intent(action).setPackage(context.packageName).putExtra("part", part)
+                    PendingIntent.getBroadcast(context, part, receipt, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
+                }
+            )
             sms.sendMultipartTextMessage(number, null, parts, reports, null)
             withTimeoutOrNull(SEND_WAIT_MS) { sent.await() } ?: false
         } finally {
@@ -171,6 +187,5 @@ class AndroidPhoneApps(private val context: Context) : PhoneApps {
 
     private companion object {
         const val SEND_WAIT_MS = 10_000L
-        val counter = AtomicInteger()
     }
 }

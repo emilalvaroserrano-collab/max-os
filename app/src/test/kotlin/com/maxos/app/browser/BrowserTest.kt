@@ -1,6 +1,7 @@
 package com.maxos.app.browser
 
 import com.maxos.app.agent.ToolStatus
+import com.maxos.app.agent.realGuard
 import com.maxos.app.agent.toStringMap
 import com.maxos.app.core.ActivityTracker
 import com.maxos.app.skills.Step
@@ -92,7 +93,7 @@ class BrowserTest {
         val calls = ArrayList<String>()
         val engine = fakeEngine { calls += it }
         var openedActivity = 0
-        val skill = BrowserSkill({ engine }, { _, _ -> openedActivity++ }, listOf("bank"))
+        val skill = BrowserSkill({ engine }, { _, _ -> openedActivity++ }, listOf("bank"), realGuard())
         val step = skill.prepare("web_open", buildJsonObject { put("url", "https://example.com/a") }) { false }
         assertTrue(step is Step.Result)
         assertEquals(ToolStatus.DONE, (step as Step.Result).result.status)
@@ -121,6 +122,24 @@ class BrowserTest {
         override suspend fun closeTab(index: Int?) = true
     }
 
+    @Test fun paymentUsesBothApprovalsAndIsBoundToTheOriginalPage() = runTest {
+        var title = "Order A"
+        var clicked = false
+        val engine = object : BrowserEngine by fakeEngine({}) {
+            override suspend fun digest() = PageDigest(url, title, "", listOf(WebElement("w1", "button", "Pay now")))
+            override suspend fun click(id: String): Boolean {
+                clicked = true
+                return true
+            }
+        }
+        val skill = BrowserSkill({ engine }, { _, _ -> }, emptyList(), realGuard())
+        val held = skill.prepare("web_click", buildJsonObject { put("id", "w1") }) { false } as Step.Ask
+        assertTrue(held.approveTap)
+        title = "Order B"
+        assertEquals(ToolStatus.BLOCKED, held.run().status)
+        assertFalse(clicked)
+    }
+
     @Test fun formSubmitIsHeld() = runTest {
         val engine = object : BrowserEngine {
             override val engine = "test"
@@ -140,7 +159,7 @@ class BrowserTest {
             override suspend fun closeTab(index: Int?) = true
         }
         val opened = ArrayList<String>()
-        val skill = BrowserSkill({ engine }, { url, _ -> opened += url }, listOf("bank"), ActivityTracker { 0 })
+        val skill = BrowserSkill({ engine }, { url, _ -> opened += url }, listOf("bank"), realGuard(), ActivityTracker { 0 })
         val args = Json.parseToJsonElement("""{"id":"w1","text":"hi","submit":true}""") as JsonObject
         val step = skill.prepare("web_type", args) { false }
         assertTrue(step is Step.Ask)

@@ -18,10 +18,10 @@ class ToolRouterNewToolsTest {
     private lateinit var broker: ConfirmationBroker
     private var n = 0
 
-    private fun TestScope.router(approval: () -> Boolean = { true }): ToolRouter {
+    private fun TestScope.router(): ToolRouter {
         val clock = { testScheduler.currentTime }
         broker = ConfirmationBroker(clock)
-        return ToolRouter(phone, realGuard(), broker, Ledger(clock), backgroundScope, approvalRequired = approval)
+        return ToolRouter(phone, realGuard(), broker, Ledger(clock), backgroundScope)
     }
 
     private fun call(name: String, args: String = "{}") = ToolCall("id${n++}", name, Json.parseToJsonElement(args) as JsonObject)

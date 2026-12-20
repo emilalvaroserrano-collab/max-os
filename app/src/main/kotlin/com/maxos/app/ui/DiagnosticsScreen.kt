@@ -35,10 +35,10 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
         Note("Names, lengths and outcomes only: no speech, screen text or typed text.")
         if (speed.isNotEmpty()) {
             Text("Speed", style = MaterialTheme.typography.titleLarge)
-            Note("Last ${samples.size} actions, p50 / p90 in milliseconds.")
+            Note("Last ${samples.size} actions, p50 / p90 / p95 in milliseconds.")
             speed.forEach { (tool, s) ->
                 Text(
-                    "$tool · ${s.count}× · ${s.p50} / ${s.p90} ms",
+                    "$tool · ${s.count}× · ${s.p50} / ${s.p90} / ${s.p95} ms",
                     style = TextStyle(fontFamily = JetBrainsMono, fontSize = 12.sp, color = MaxColors.textSecondary)
                 )
             }

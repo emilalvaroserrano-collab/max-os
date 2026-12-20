@@ -8,7 +8,8 @@ data class ScreenRead(
     val secure: Boolean,
     val packageName: String?,
     val mapId: String? = null,
-    val navigationHint: String? = null
+    val navigationHint: String? = null,
+    val window: WindowContext? = null
 ) {
     fun withHints(): String = navigationHint?.let { "$text\n$it" } ?: text
 

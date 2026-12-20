@@ -153,9 +153,21 @@ class DoStepsTest {
         }
         assertEquals(ToolStatus.DONE, r.execute(call("tap", """{"target":"n1","expect":"Search results"}""")).status)
         phone.screen = { ScreenFormatter.format(UiNode(packageName = "com.example", text = "Home", right = 10, bottom = 10)) }
+        r.execute(call("read_screen", "{}"))
         val bad = r.execute(call("tap", """{"target":"n1","expect":"Search results"}"""))
         assertEquals(ToolStatus.FAILED, bad.status)
         assertTrue(bad.summary.contains("didn't appear"))
+    }
+
+    @Test
+    fun delayedTransitionIsObservedWithoutRepeatingTheTap() = runTest {
+        val r = router()
+        phone.screen = {
+            val label = if (testScheduler.currentTime >= 300) "Results" else "Search"
+            ScreenFormatter.format(UiNode(packageName = "com.example", text = label, right = 10, bottom = 10))
+        }
+        assertEquals(ToolStatus.DONE, r.execute(call("tap", """{"target":"Search"}""")).status)
+        assertEquals(listOf("tap Search"), phone.log)
     }
 
     @Test

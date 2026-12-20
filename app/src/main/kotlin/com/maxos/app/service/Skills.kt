@@ -83,8 +83,9 @@ fun phoneSkills(
         { auth.accessToken() },
         refresh = { auth.forceRefresh() }
     )
+    val mail = GmailSkill(gmail, attachmentSource = { name -> outbox.resolve(name) }, saveAttachment = { name, bytes -> saveToDownloads(context, name, bytes) })
     return listOf(
-        DirectSkill(AndroidPhoneApps(context)),
+        DirectSkill(AndroidPhoneApps(context), mail),
         BrowserSkill(
             current = BrowserHolder::current,
             open = { url, google ->
@@ -94,6 +95,7 @@ fun phoneSkills(
                     com.maxos.app.ui.MainActivity.openBrowser(context, url)
                 }
             },
+            guard = com.maxos.app.agent.SafetyGuard.fromJson(context.resources.openRawResource(com.maxos.app.R.raw.safety_rules).bufferedReader().use { it.readText() }),
             domains = context.resources.openRawResource(com.maxos.app.R.raw.sensitive_domains).bufferedReader().use { Json.decodeFromString(it.readText()) },
             activity = ActivityBridge.tracker,
             sitePrefs = browser.sitePrefs,
@@ -102,7 +104,7 @@ fun phoneSkills(
         ListAppsSkill(InstalledApps.get(context)::live),
         RoutineSkill(routineStore(context), InstalledApps.get(context)::live) { MaxOsAccessibilityService.instance.value != null },
         NotificationSkill(MaxNotificationListener.inbox),
-        GmailSkill(gmail, attachmentSource = { name -> outbox.resolve(name) }, saveAttachment = { name, bytes -> saveToDownloads(context, name, bytes) }),
+        mail,
         VaultSkill(vault),
         studioSkill(context, http, auth, sendImage, cap),
         CodeSkill(

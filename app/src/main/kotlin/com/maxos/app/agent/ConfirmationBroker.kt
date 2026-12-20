@@ -1,5 +1,7 @@
 package com.maxos.app.agent
 
+import com.maxos.app.coworkers.ScreenContext
+
 /** An action held for the user's explicit approval. */
 data class HeldAction(
     val tool: String,
@@ -8,7 +10,8 @@ data class HeldAction(
     val requiresApproveTap: Boolean,
     /** What the target was when the user was asked; must be unchanged when the action runs. */
     val label: String = "",
-    val packageName: String? = null
+    val packageName: String? = null,
+    val screen: ScreenContext? = null
 )
 
 sealed interface ConfirmResult {
@@ -26,24 +29,26 @@ class ConfirmationBroker(
     private val expiryMs: Long = 30_000,
     private val transcriptWindowMs: Long = 15_000
 ) {
-    private class Held(val action: HeldAction, val heldAt: Long, val expiresAt: Long, var approveTapped: Boolean = false)
+    private class Held(val action: HeldAction, val transcriptId: Long, val expiresAt: Long, var approveTapped: Boolean = false)
 
     private val held = LinkedHashMap<String, Held>()
-    private val transcripts = ArrayDeque<Pair<Long, String>>()
+    private data class Transcript(val id: Long, val time: Long, val text: String)
+    private val transcripts = ArrayDeque<Transcript>()
+    private var transcriptId = 0L
     private var counter = 0
 
     @Synchronized
     fun hold(action: HeldAction): String {
         val id = "c${++counter}"
         val now = clock()
-        held[id] = Held(action, now, now + expiryMs)
+        held[id] = Held(action, transcriptId, now + expiryMs)
         return id
     }
 
     @Synchronized
     fun noteUserTranscript(text: String) {
         if (text.isBlank()) return
-        transcripts.addLast(clock() to text.lowercase())
+        transcripts.addLast(Transcript(++transcriptId, clock(), text.lowercase()))
         while (transcripts.size > 20) transcripts.removeFirst()
     }
 
@@ -53,28 +58,28 @@ class ConfirmationBroker(
         val t = text.lowercase().trim()
         if (t.isEmpty()) return false
         val now = clock()
-        return transcripts.any { now - it.first <= windowMs && it.second.replace(" ", "").contains(t.replace(" ", "")) }
+        return transcripts.any { now - it.time <= windowMs && it.text.replace(" ", "").contains(t.replace(" ", "")) }
     }
 
     /** What the user said in the last half minute. */
     @Synchronized
     fun recentWords(): String {
         val now = clock()
-        return transcripts.filter { now - it.first <= 30_000 }.joinToString(" ") { it.second }
+        return transcripts.filter { now - it.time <= 30_000 }.joinToString(" ") { it.text }
     }
 
     /** True if the user asked to have something remembered in the last two minutes. */
     @Synchronized
     fun userAskedToRemember(): Boolean {
         val now = clock()
-        return transcripts.any { now - it.first <= 120_000 && REMEMBER.containsMatchIn(it.second) }
+        return transcripts.any { now - it.time <= 120_000 && REMEMBER.containsMatchIn(it.text) }
     }
 
     /** True while an unexpired question is open. No other action may run meanwhile. */
     @Synchronized
     fun hasPending(): Boolean {
         val now = clock()
-        held.entries.removeAll { now > it.value.expiresAt }
+        held.entries.removeAll { now >= it.value.expiresAt }
         return held.isNotEmpty()
     }
 
@@ -97,17 +102,18 @@ class ConfirmationBroker(
     @Synchronized
     fun confirm(id: String, @Suppress("UNUSED_PARAMETER") modelUserWords: String): ConfirmResult {
         val h = held[id] ?: return ConfirmResult.Denied("Unknown or already used confirmation.")
-        if (clock() > h.expiresAt) {
+        if (clock() >= h.expiresAt) {
             held.remove(id)
             return ConfirmResult.Denied("That confirmation expired. Ask the user again.")
         }
         val now = clock()
-        val said = transcripts.filter { it.first >= h.heldAt && now - it.first <= transcriptWindowMs }.joinToString(" ") { it.second }
+        val turns = transcripts.filter { it.id > h.transcriptId && now - it.time <= transcriptWindowMs }
+        val said = turns.joinToString(" ") { it.text }
         if (NO.containsMatchIn(said)) {
             held.remove(id)
             return ConfirmResult.Denied("The user declined.")
         }
-        val saidYes = YES.containsMatchIn(said)
+        val saidYes = turns.lastOrNull()?.text?.takeIf { it.length <= 96 }?.let(YES::matches) == true
         val approved = if (h.action.requiresApproveTap) saidYes else saidYes || h.approveTapped
         if (!approved) return ConfirmResult.Denied("No clear yes heard from the user yet.")
         if (h.action.requiresApproveTap && !h.approveTapped) {
@@ -119,7 +125,7 @@ class ConfirmationBroker(
 
     private companion object {
         val REMEMBER = Regex("remember|don'?t forget|keep in mind|take note|make a note|note that|save (that|this)|tandaan|alalahanin|itala|kalimutan")
-        val YES = Regex("(^|\\W)(yes|yeah|yep|send it|go ahead|do it|oo|sige|tuloy)(\\W|$)")
+        val YES = Regex("""[\s,.!]*(?:(?:yes|yeah|yep|send it|go ahead|do it|oo|sige|tuloy)(?: na| mo| po)?[\s,.!]*)+(?:please[.!]?)?""")
         val NO = Regex("(^|\\W)(no|nope|hindi|huwag|wag|don't|dont|cancel|stop|wait|teka)(\\W|$)")
     }
 }

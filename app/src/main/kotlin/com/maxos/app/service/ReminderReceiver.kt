@@ -3,6 +3,7 @@ package com.maxos.app.service
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlarmManager
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -100,7 +101,9 @@ class ReminderReceiver : BroadcastReceiver() {
         }
         val r = store.all.firstOrNull { it.id == intent.getIntExtra(ID, 0) } ?: return
         if (r.place != null && intent.getBooleanExtra(LocationManager.KEY_PROXIMITY_ENTERING, true) == r.leaving) return
-        val next = r.next(LocalDateTime.now())
+        val now = LocalDateTime.now()
+        if (r.time?.let { it > now } == true) return
+        val next = r.next(now)
         store.replace(r.id, next)
         if (next == null) {
             AndroidReminderClock(context).cancel(r)
@@ -114,7 +117,8 @@ class ReminderReceiver : BroadcastReceiver() {
         val due = MaxOsForegroundService.dueIntent(context, r.text, r.act)
         val inSession = AgentStateHolder.state.value.active
         notify(context, r, due)
-        if (inSession || (r.act && MaxOsForegroundService.alive)) {
+        if (context.getSystemService(KeyguardManager::class.java).isDeviceLocked || r.act) return
+        if (inSession) {
             context.startService(due)
             return
         }
@@ -122,7 +126,7 @@ class ReminderReceiver : BroadcastReceiver() {
         if (!audible) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.Main).launch {
-            withTimeoutOrNull(9_000) { speak(context.applicationContext, if (r.act) "It's time: ${r.text}. Tap the notification and I'll start." else "Reminder: ${r.text}") }
+            withTimeoutOrNull(9_000) { speak(context.applicationContext, "Reminder: ${r.text}") }
             pending.finish()
         }
     }
@@ -130,12 +134,12 @@ class ReminderReceiver : BroadcastReceiver() {
     private fun notify(context: Context, r: Reminder, due: Intent) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH))
-        val tap = PendingIntent.getForegroundService(context, r.id, due, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val tap = PendingIntent.getForegroundService(context, r.id, due, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_ONE_SHOT)
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_max)
             .setColor(context.getColor(R.color.ember))
             .setContentTitle(if (r.act) "Time to: ${r.text}" else r.text)
-            .setContentText(if (r.act) "Tap to let Max start." else "Tap to talk to Max about it.")
+            .setContentText(if (r.act) "Tap to review this task with Max." else "Tap to talk to Max about it.")
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setContentIntent(tap)
@@ -162,7 +166,7 @@ class ReminderReceiver : BroadcastReceiver() {
             })
             tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "reminder")
         }
-        c.invokeOnCancellation { tts?.shutdown() }
+        c.invokeOnCancellation { tts.shutdown() }
     }
 
     companion object {

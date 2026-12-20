@@ -135,16 +135,22 @@ flowchart TD
     style S fill:#c8e6c9,stroke:#2e7d32
 ```
 
+### Agent evaluation
+
+See [the development plan](development.md) for remaining work and [the release decision](docs/agent-release.md) for build differences and emulator checks. Use a disposable test device. The debug and staging APKs expose an ADB tool receiver.
+
+In Settings, **Show me** limits the agent to guidance, **Do this** allows individual tools and **Work on this** enables bounded tasks. Switching modes stops current work. Existing Full control preferences fall back to Work on this with mandatory approvals.
+
 ### Workflow notes
 
 - **A5 ActivityState** tracks app, screen, tasks, last 5 actions, Studio/Browser, pending confirmations. The `now` line appears on every tool result and the orb chip.
 - **A4 Barge-in** cancels a running batch at once; a cancelled batch reports the focused field's current text (never a password).
 - **A6 Every actuating tool** records screen before/after; no-change action reports `failed` with the reason; `expect` (tap, open_app, batch steps) waits up to 2 s before claiming done.
 - **A7 ConversationStore** (A7): Keystore-backed encrypted preferences: last 40 turns, bounded summary queue and 5-line summary, activity, resumption handle; pending confirmations restored as expired; no time-based deletion unless user sets Auto-clear; `forget_conversation`; greeting rule after 30 min or new day.
-- **ConfirmationBroker**: Held action → `confirmation_id` (expires 30 s) + plain question. Passes only if user's final transcript in last 15 s contains explicit yes ("yes", "send it", "go ahead"). Model's `user_words` is cross-checked, not trusted. Payments/transfers also require on-screen **Approve** tap.
+- **ConfirmationBroker** expires approvals after 30 seconds. Approve on screen or give a clear spoken yes after the question. Payments require both. The model cannot supply proof of consent.
 - **SafetyGuard**: deterministic rules from `res/raw/safety_rules.json`. One unit test per rule id lives in `SafetyRulesTest`. Blocks: enabling other accessibility services, granting permissions to other apps, changing Max OS safety settings, blind `tap_xy` on secure screens, typing secrets the model invented.
-- **Operator** (coworker): long multi-step jobs; loop observe→decide→guard→act→settle. Budget 25 steps, 3 retries per target. Loop detector on `screenHash`. Reports to Live 1 via `(Max OS update)` turns. Answers from user go back via `run_task(goal="answer for t3: …")`.
-- **Up to 3 tasks** run as a swarm in parallel; screen actions still serialize one at a time inside ToolRouter.
+- **Operator** runs up to 25 steps within five minutes. A correction uses `run_task` with `replace_task_id` and a fresh goal. An ordered `checks` list can specify a visible label, package and checked state. A screen match alone cannot prove external delivery.
+- **Up to three tasks** can reason concurrently. The router serializes screen actions and rejects outdated observations. If Settings shows an interrupted action, check the destination app before clearing the warning. Clearing it never repeats the action.
 - **Safety rules** cover: press (accessibility/permissions/payment/delete/account/send), max-os-settings (blocks every actuating tool on `.staging`), form-submit (holds submit).
 
 ---
@@ -157,7 +163,7 @@ flowchart TD
 - `look_at_screen` is one-shot
 - Live viewing (`watch`) only when user asks, max 5 min, with visible sign
 - Both refused on secure/password/banking/wallet/health screens and Max OS settings
-- Conversations kept in memory only, never saved as files
+- Sessions started by voice on an unlocked phone can store encrypted conversation history locally. Auto-clear defaults to off. Use `forget_conversation` to erase that history. Sessions started by typing skip this store. Explicit Max notes have separate deletion controls.
 - Brand white-label: UI never names model/provider, except privacy disclosure, legal and accessibility strings (which must name the provider per `BrandTest`)
 
 ---

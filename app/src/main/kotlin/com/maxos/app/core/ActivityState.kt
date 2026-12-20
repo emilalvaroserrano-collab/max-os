@@ -22,7 +22,9 @@ data class TaskRecord(
     val maxSteps: Int,
     val lastAction: String = "",
     val status: String = "running",
-    val at: Long = 0
+    val at: Long = 0,
+    val revision: Int = 1,
+    val verified: Int = 0
 )
 
 /** A named piece of state (Studio, Browser) with the time it last changed. */
@@ -79,6 +81,8 @@ data class ActivityState(
                         put("id", it.id)
                         put("goal", it.goal.take(60))
                         put("step", it.step)
+                        put("revision", it.revision)
+                        put("verified", it.verified)
                         put("of", it.maxSteps)
                         put("last", it.lastAction.take(40))
                         put("status", it.status)
@@ -121,7 +125,7 @@ class ActivityTracker(private val clock: () -> Long) {
 
     fun restore(saved: SavedActivity) = change { s ->
         s.copy(
-            tasks = saved.tasks.map { TaskRecord(it.id, it.goal, it.step, it.maxSteps, status = "paused") },
+            tasks = saved.tasks.map { TaskRecord(it.id, it.goal, it.step, it.maxSteps, status = "paused", revision = it.revision, verified = it.verified) },
             studio = saved.studio?.let { Note(it, clock()) },
             browser = saved.browser?.let { Note(it, clock()) }
         )

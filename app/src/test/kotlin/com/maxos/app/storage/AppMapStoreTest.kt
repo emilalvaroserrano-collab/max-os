@@ -69,9 +69,11 @@ class AppMapStoreTest {
         suspend fun action(name: String, target: String) = router.execute(ToolCall("id", name, buildJsonObject { put("target", target) }))
         assertEquals(ToolStatus.DONE, action("tap", "n1").status)
         phone.log.clear()
+        action("read_screen", "")
         assertEquals(ToolStatus.DONE, action("navigate_app", "Search").status)
         assertEquals(listOf("tap n1"), phone.log)
         phone.log.clear()
+        action("read_screen", "")
         phone.labelFor = { if (it == "n1") "Pay" else null }
         assertEquals(ToolStatus.NEEDS_CONFIRMATION, action("navigate_app", "Search").status)
         assertTrue(phone.log.isEmpty())
