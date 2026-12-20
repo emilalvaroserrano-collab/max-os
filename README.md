@@ -65,7 +65,7 @@ To use the OpenCode gateway (model routing, quota management, coding sub-model),
 | Step | Action |
 |---|---|
 | **1. Install Termux** | Termux is not included with Android. Install from [F-Droid](https://f-droid.org/packages/com.termux/) or the Google Play Store (package name: `com.termux`). |
-| **2. Install OpenCode in Termux** | Open Termux and run: `opencode install` <br><br>Or manually: `curl -fsSL https://opencode.ai/v2/install | bash` |
+| **2. Install OpenCode in Termux** | In Termux run `pkg install opencode`. The Termux package supplies `opencode` on aarch64 and x86_64; this is the command Max copies when Termux is missing. |
 | **3. Start the OpenCode server** | In Termux: `opencode serve --hostname 127.0.0.1 --port 4096` <br><br>Or: `opencode serve` (defaults to 127.0.0.1:4096) |
 | **4. Grant needed permissions** | Termux may ask for storage/access permissions. Accept them so the bootstrap script can operate. |
 | **5. (Optional) PIN the APK checksum** | Set `TERMUX_APK_SHA256` Gradle property to verify the Termux APK hash, or leave empty to disable verification. |
@@ -90,7 +90,7 @@ To use the OpenCode gateway (model routing, quota management, coding sub-model),
 | `"OpenCode is not reachable. Start it in termux first."` | Termux/OpenCode server not running | Open Termux, run `opencode serve` |
 | `Verification failed: pinned APK SHA-256 mismatch` | Termux APK hash doesn't match build config | Either omit `-PtermuxApkSha256` or provide the correct 64-char hash |
 | `Missing server password` | Session never started | Run `opencode serve` at least once; the app stores the password after first start |
-| `opencode: command not found` | OpenCode not installed in Termux | Run `opencode install` in Termux, or use the `curl | bash` installer |
+| `opencode: command not found` | OpenCode not installed in Termux | Run `pkg install opencode` in Termux |
 
 ### Security Notes
 
@@ -195,9 +195,9 @@ Real BidiGenerateContent frames from a model exchange live in [docs/wire/](docs/
 
 ---
 
-## GitHub Release v0.7.0
+## GitHub Releases
 
-- **URL**: https://github.com/emilalvaroserrano-collab/max-os/releases/tag/v0.7.0
-- **Assets**: `MaxOS-0.7.0-arm64.apk` (24 MB) + `MaxOS-0.7.0.apk` (52 MB)
+- **Latest release**: https://github.com/emilalvaroserrano-collab/max-os/releases/latest
+- **Assets**: `MaxOS-<version>-arm64.apk` (24 MB, arm64 only) + `MaxOS-<version>.apk` (50 MB, all ABIs)
 
 ---
