@@ -7,8 +7,10 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -39,18 +41,68 @@ class OpenCodeClient(
     suspend fun models(): List<ModelInfo> {
         val root = providers()
         val out = ArrayList<ModelInfo>()
-        root["providers"]?.jsonObject?.forEach { (provider, value) ->
-            val models = value.jsonObject["models"]?.jsonArray.orEmpty()
+        val providerObjects = root["providers"]?.jsonObject ?: root["all"]?.jsonArray?.associate { entry ->
+            val o = entry as? JsonObject ?: return@associate "" to entry
+            (o["id"]?.jsonPrimitive?.content ?: "") to o
+        }?.filterKeys { it.isNotEmpty() } ?: return emptyList()
+        providerObjects.forEach { (provider, value) ->
+            val models = (value as? JsonObject)?.get("models")?.jsonArray.orEmpty()
             models.forEach { m ->
                 val o = m as? JsonObject ?: return@forEach
                 val id = o["id"]?.jsonPrimitive?.content ?: return@forEach
-                val price = o["pricing"]?.jsonObject?.let { p ->
-                    listOf("prompt", "completion").mapNotNull { k -> p[k]?.jsonPrimitive?.content?.toDoubleOrNull() }.sum()
-                } ?: 0.0
-                out += ModelInfo(id, provider, price == 0.0, price)
+                val price = priceOf(o)
+                val caps = capabilitiesOf(o)
+                out += ModelInfo(
+                    id = id,
+                    provider = provider,
+                    free = price != null && price == 0.0,
+                    pricePerMillion = price ?: 0.0,
+                    unknownPrice = price == null,
+                    capabilities = caps
+                )
             }
         }
         return out.distinctBy { it.id }
+    }
+
+    /** Sum of prompt and completion price per million when the gateway published both. Null means unknown. */
+    private fun priceOf(o: JsonObject): Double? {
+        o["pricing"]?.jsonObject?.let { p ->
+            val nums = listOf("prompt", "completion").map { k -> p[k]?.jsonPrimitive?.content?.toDoubleOrNull() ?: p[k]?.jsonPrimitive?.content?.let { runCatching { it.toDouble() }.getOrNull() } }
+            if (nums.all { it != null }) return nums.sumOf { it ?: 0.0 }
+        }
+        o["cost"]?.jsonObject?.let { c ->
+            val nums = listOf("input", "output").map { k -> c[k]?.let { it.jsonPrimitive?.content?.toDoubleOrNull() } }
+            if (nums.all { it != null }) return nums.sumOf { it ?: 0.0 }
+        }
+        val freeFlag = o["free"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: return null
+        return if (freeFlag) 0.0 else null
+    }
+
+    private fun capabilitiesOf(o: JsonObject): Capabilities {
+        val caps = o["capabilities"]?.jsonObject
+        val modalities = o["modalities"]?.jsonObject?.get("input")?.jsonArray
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+        fun parent(key: String): Boolean? {
+            caps?.get(key)?.jsonPrimitive?.content?.toBooleanStrictOrNull()?.let { return it }
+            return o[key]?.jsonPrimitive?.content?.toBooleanStrictOrNull()
+        }
+        fun flag(vararg keys: String, default: Boolean): Boolean {
+            keys.forEach { k ->
+                parent(k)?.let { return it }
+            }
+            return default
+        }
+        val context = o["limit"]?.jsonObject?.get("context")?.jsonPrimitive?.content?.toIntOrNull()
+            ?: o["context_length"]?.jsonPrimitive?.content?.toIntOrNull()
+            ?: 32_000
+        val vision = modalities.contains("image") || flag("vision", "attachment", "image", default = false)
+        return Capabilities(
+            tools = flag("tools", "tool_call", default = true),
+            vision = vision,
+            json = flag("json", "structured_output", default = true),
+            maxContext = context
+        )
     }
 
     /** max-relay has every tool disabled. Only short-lived, tool-less role prompts go here. */
@@ -123,8 +175,9 @@ class OpenCodeClient(
             override fun onResponse(call: Call, response: Response) {
                 val r = runCatching {
                     response.use {
-                        if (!it.isSuccessful) throw IOException("OpenCode returned HTTP ${it.code}")
-                        it.body.string()
+                        val text = it.body.string()
+                        if (!it.isSuccessful) throw OpenCodeHttpException(it.code, text)
+                        text
                     }
                 }
                 r.fold(cont::resume, cont::resumeWithException)
@@ -132,3 +185,5 @@ class OpenCodeClient(
         })
     }
 }
+
+class OpenCodeHttpException(val http: Int, val body: String) : IOException(if (http == 401) "OpenCode refused the password." else "OpenCode returned HTTP $http")

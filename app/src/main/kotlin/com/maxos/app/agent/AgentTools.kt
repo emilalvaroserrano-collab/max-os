@@ -197,6 +197,12 @@ class AgentTools(
         }
     }
 
+    /** Gateway model switches and quota events, kept in the ledger without prompts or keys. */
+    fun recordBrainEvent(kind: String, detail: String) {
+        ledger.event(kind, detail)
+        DiagLog.log { "brain $kind ${DiagLog.mask(detail)}" }
+    }
+
     override fun onUsage(usage: Usage) {
         ledger.addUsage(usage)
         saveUsage(usage)

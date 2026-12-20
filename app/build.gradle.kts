@@ -16,6 +16,9 @@ android {
         versionName = "0.6.0"
         // -Pabi=arm64-v8a builds a smaller APK for modern phones only.
         buildConfigField("boolean", "DIAG", "false")
+        // Optional pinned Termux APK checksum for the verified installer; empty disables APK installs.
+        val termuxHash = providers.gradleProperty("termuxApkSha256").orElse("").get()
+        buildConfigField("String", "TERMUX_APK_SHA256", "\"$termuxHash\"")
         ndk { abiFilters += (findProperty("abi") as String?)?.let(::listOf) ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 

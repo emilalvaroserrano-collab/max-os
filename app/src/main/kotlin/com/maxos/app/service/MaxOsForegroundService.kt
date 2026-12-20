@@ -199,9 +199,17 @@ class MaxOsForegroundService : LifecycleService() {
         val usage = UsageStore(this)
         lateinit var mgr: SessionManager
         var manager: SessionManager? = null
+        var agentRef: AgentTools? = null
+        val gateway = com.maxos.app.brains.gatewayRuntime(this, client) { kind, detail ->
+            agentRef?.recordBrainEvent(kind, detail)
+        }
+        val brain = com.maxos.app.brains.GatewayOperatorBrain(
+            gateway,
+            GeminiTextBrain(client, key, style = { settings.thinkingStyle })
+        )
         val agent = AgentTools(
             guard = SafetyGuard.fromJson(resources.openRawResource(R.raw.safety_rules).bufferedReader().use { it.readText() }),
-            brain = GeminiTextBrain(client, key, style = { settings.thinkingStyle }),
+            brain = brain,
             clock = SystemClock::elapsedRealtime,
             scope = lifecycleScope,
             state = AgentStateHolder.mutable,
@@ -253,6 +261,7 @@ class MaxOsForegroundService : LifecycleService() {
         // Close the live socket too: it still knows the forgotten conversation.
         conversation?.onClear = { mgr.stop() }
         manager = mgr
+        agentRef = agent
         tools = agent
         registerNetwork(live)
         mgr.start(firstMessage)
