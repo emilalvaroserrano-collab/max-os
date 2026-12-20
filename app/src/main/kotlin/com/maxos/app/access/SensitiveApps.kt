@@ -6,7 +6,8 @@ object SensitiveApps {
         "bank|wallet|gcash|paymaya|\\.maya|paypal|venmo|cashapp|squareup\\.cash|revolut|wise\\.android|coinbase|binance|coins\\.ph|" +
             "\\.bpi|\\.bdo|metrobank|seabank|gotyme|tonik|" +
             "healthdata|shealth|\\.health|" +
-            "bitwarden|lastpass|onepassword|keepass|dashlane|authenticator",
+            "bitwarden|lastpass|onepassword|keepass|dashlane|authenticator|" +
+            "philhealth|\\\\.sss|pagibig|egov|rcbc|pnb|landbank|unionbank",
         RegexOption.IGNORE_CASE
     )
 

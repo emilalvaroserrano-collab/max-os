@@ -795,6 +795,14 @@ class ToolRouter(
         /** Handled by [Skill]s. */
         val SKILLS = setOf(
             "list_apps",
+            "web_open", "web_read", "web_click", "web_type", "web_fill", "web_scroll", "web_back",
+            "web_tabs", "web_look", "web_tap", "web_drag", "web_keys", "stop_game",
+            "play_game",
+            "vault_save", "vault_fill", "vault_list", "vault_show", "vault_delete",
+            "email_search", "email_read", "email_draft", "email_send",
+            "studio_draw", "studio_edit", "studio_look", "studio_clear", "studio_undo", "studio_scene3d",
+            "studio_image", "doc_create", "doc_edit", "doc_export", "doc_open",
+            "code_task", "code_run", "code_test", "code_status", "code_stop", "code_show", "code_export",
             "calendar",
             "find_contact",
             "phone_call",
@@ -827,7 +835,8 @@ class ToolRouter(
         val PHONE = ACTUATING + setOf("read_screen", "wait_for", "look_at_screen", "annotate")
 
         /** Work without access to the screen. */
-        val OFF_SCREEN = setOf("end_session", "confirm_action", "remember_note", "forget", "whats_happening", "forget_conversation") + SKILLS
+        val OFF_SCREEN = setOf("end_session", "confirm_action", "remember_note", "forget", "whats_happening", "forget_conversation") +
+            SKILLS - setOf("play_game") - setOf("web_tap", "web_drag", "web_click")
     }
 }
 

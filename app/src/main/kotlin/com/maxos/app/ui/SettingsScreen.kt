@@ -94,6 +94,10 @@ fun SettingsScreen(
     autoClearDays: Int = 0,
     onAutoClearDaysChange: (Int) -> Unit = {},
     onClearConversation: () -> Unit = {},
+    onOpenBrowser: () -> Unit = {},
+    onOpenStudio: () -> Unit = {},
+    onOpenVault: () -> Unit = {},
+    onOpenBrains: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var confirmAutonomous by remember { mutableStateOf(false) }
@@ -239,6 +243,14 @@ fun SettingsScreen(
             }
         }
 
+        Section("Connections") {
+            LinkRow("Max Browser", "Websites Max can read and drive") { onOpenBrowser() }
+            LinkRow("Max Vault", "Passwords saved on this phone") { onOpenVault() }
+            LinkRow("Brains", "Models for Operator, Vision, Studio and Coding") { onOpenBrains() }
+        }
+        Section("Create") {
+            LinkRow("Max Studio", "Draw, 3D, images, documents and code") { onOpenStudio() }
+        }
         Section("Privacy") {
             Text("Auto-clear conversation", style = MaterialTheme.typography.bodyLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

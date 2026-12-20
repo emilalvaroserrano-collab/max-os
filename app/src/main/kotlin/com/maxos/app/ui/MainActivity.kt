@@ -102,6 +102,12 @@ class MainActivity : ComponentActivity() {
         var voiceGain by remember { mutableStateOf(settings.voiceGain) }
         var actionTrailOn by remember { mutableStateOf(settings.actionTrail) }
         var autoClearDays by remember { mutableStateOf(settings.autoClearDays) }
+        var browserUrl by remember { mutableStateOf<String?>(null) }
+        var studioOpen by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            browserUrl = takeBrowser()
+            studioOpen = takeStudio()
+        }
 
         // The user comes back here from system settings, so look again each time.
         LifecycleResumeEffect(phone) {
@@ -209,11 +215,27 @@ class MainActivity : ComponentActivity() {
                 onClearConversation = {
                     if (state.active) MaxOsForegroundService.stop(this)
                     ConversationStore.open(this).clear()
-                }
+                },
+                onOpenBrowser = { browserUrl = "https://duckduckgo.com" },
+                onOpenStudio = { com.maxos.app.studio.StudioHolder.open?.invoke() ?: run { studioOpen = true } },
+                onOpenVault = { page = Page.VAULT },
+                onOpenBrains = { page = Page.BRAINS }
             )
         }
 
-        if (state.camera) {
+        if (page == Page.VAULT) {
+            BackHandler { page = Page.SETTINGS }
+            VaultScreen { page = Page.SETTINGS }
+        } else if (page == Page.BRAINS) {
+            BackHandler { page = Page.SETTINGS }
+            BrainsScreen { page = Page.SETTINGS }
+        } else if (studioOpen) {
+            BackHandler { studioOpen = false }
+            StudioScreen { studioOpen = false }
+        } else if (browserUrl != null) {
+            BackHandler { browserUrl = null }
+            BrowserScreen(browserUrl!!) { browserUrl = null }
+        } else if (state.camera) {
             val close: () -> Unit = { MaxOsForegroundService.feed(this, "off") }
             BackHandler { close() }
             CameraScreen(voice.displayName, state.captions.joinToString(" "), close)
@@ -317,8 +339,24 @@ class MainActivity : ComponentActivity() {
 
     private fun openAppInfo() = startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 
+    companion object {
+        /** Voice can open the browser even when MainActivity is not in front. */
+        @Volatile private var pendingBrowser: String? = null
+        fun openBrowser(context: android.content.Context, url: String) {
+            pendingBrowser = url
+            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }
+        fun takeBrowser(): String? = pendingBrowser.also { pendingBrowser = null }
+
+        @Volatile private var openStudio = false
+        fun showStudio() {
+            openStudio = true
+        }
+        fun takeStudio(): Boolean = openStudio.also { openStudio = false }
+    }
+
     private fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
     private fun notificationsGranted() = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)
 }
 
-private enum class Page { HOME, SETTINGS, USAGE, NOTES, ABOUT, LEGAL, DIAGNOSTICS }
+private enum class Page { HOME, SETTINGS, USAGE, NOTES, ABOUT, LEGAL, DIAGNOSTICS, STUDIO, VAULT, BRAINS }

@@ -50,6 +50,7 @@ import com.maxos.app.storage.ControlMode
 import com.maxos.app.storage.ConversationStore
 import com.maxos.app.storage.MemoryStore
 import com.maxos.app.storage.SecureApiKeyStore
+import com.maxos.app.storage.SpendingCap
 import com.maxos.app.storage.UsageStore
 import com.maxos.app.storage.routineStore
 import com.maxos.app.ui.MainActivity
@@ -146,6 +147,11 @@ class MaxOsForegroundService : LifecycleService() {
 
     private fun startSession(opening: String? = null, firstMessage: String? = null) {
         if (session != null) return
+        val cap = SpendingCap.open(this)
+        if (cap.state() == "stop") {
+            fail("Your spending limit is reached. Change it in Settings › Usage to continue.")
+            return
+        }
         val textOnly = firstMessage != null
         if (!textOnly && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             fail("Microphone permission is required")
@@ -202,7 +208,10 @@ class MaxOsForegroundService : LifecycleService() {
             pushUpdate = { manager?.pushUpdate(it) },
             pushSilentUpdate = { manager?.pushSilentUpdate(it) },
             sendImage = live::sendImage,
-            saveUsage = usage::add,
+            saveUsage = { u ->
+                usage.add(u)
+                cap.add(0.02f * ((u.audioInTokens + u.audioOutTokens + u.videoInTokens + u.textInTokens + u.textOutTokens) / 1000f))
+            },
             endSession = { mgr.endAfterGoodbye() },
             approvalRequired = { settings.approvalRequired },
             memory = memory,
