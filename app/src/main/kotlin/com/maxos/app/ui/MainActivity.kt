@@ -105,12 +105,19 @@ class MainActivity : ComponentActivity() {
         var autoClearDays by remember { mutableStateOf(settings.autoClearDays) }
         var browserUrl by remember { mutableStateOf<String?>(null) }
         var studioOpen by remember { mutableStateOf(false) }
+        var codeOpen by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
             browserUrl = takeBrowser()
             studioOpen = takeStudio()
+            if (takeCode()) codeOpen = true
             browserRequests.collect { url ->
                 pendingBrowser = null
                 browserUrl = url
+            }
+        }
+        LaunchedEffect(Unit) {
+            codeRequests.collect {
+                if (takeCode()) codeOpen = true
             }
         }
 
@@ -234,6 +241,9 @@ class MainActivity : ComponentActivity() {
         } else if (page == Page.BRAINS) {
             BackHandler { page = Page.SETTINGS }
             BrainsScreen { page = Page.SETTINGS }
+        } else if (codeOpen) {
+            BackHandler { codeOpen = false }
+            CodeScreen { codeOpen = false }
         } else if (studioOpen) {
             BackHandler { studioOpen = false }
             StudioScreen { studioOpen = false }
@@ -332,6 +342,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         com.maxos.app.connectors.OAuthRouter.handle(intent.dataString)
+        codeRequests.tryEmit(Unit)
     }
 
     /** The splash orb shrinks into the one on Home, unless animations are off. */
@@ -367,6 +378,17 @@ class MainActivity : ComponentActivity() {
             openStudio = true
         }
         fun takeStudio(): Boolean = openStudio.also { openStudio = false }
+
+        @Volatile private var pendingCode = false
+        private val codeRequests = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+
+        /** Opens the code view, bringing the app forward even when a session runs behind it. */
+        fun showCode(context: android.content.Context) {
+            pendingCode = true
+            codeRequests.tryEmit(Unit)
+            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }
+        fun takeCode(): Boolean = pendingCode.also { pendingCode = false }
     }
 
     private fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED

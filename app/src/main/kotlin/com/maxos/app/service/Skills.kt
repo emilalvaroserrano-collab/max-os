@@ -7,10 +7,16 @@ import com.maxos.app.browser.BrowserHolder
 import com.maxos.app.browser.BrowserSkill
 import com.maxos.app.browser.browserStores
 import com.maxos.app.browser.openSecureTab
+import com.maxos.app.code.AndroidTermuxRunner
+import com.maxos.app.code.CodeExports
+import com.maxos.app.code.CodeProjectStore
+import com.maxos.app.code.CodeRunner
+import com.maxos.app.code.CodeSkill
 import com.maxos.app.connectors.AttachmentStore
 import com.maxos.app.connectors.GmailClient
 import com.maxos.app.connectors.GoogleAuth
 import com.maxos.app.core.ActivityBridge
+import com.maxos.app.core.ActivityTracker
 import com.maxos.app.skills.AndroidPhoneApps
 import com.maxos.app.skills.DirectSkill
 import com.maxos.app.skills.GameSkill
@@ -30,19 +36,36 @@ import com.maxos.app.storage.reminderStore
 import com.maxos.app.storage.routineStore
 import com.maxos.app.studio.StudioSkill
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 
 /** Everything Max can do without the screen, backed by the real phone. */
-fun phoneSkills(context: Context): List<Skill> {
+fun phoneSkills(
+    context: Context,
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    coding: suspend (String) -> String = { throw IllegalStateException("Code tasks need the local gateway. Open Brains settings first.") },
+    update: (String) -> Unit = {},
+    activity: ActivityTracker? = ActivityBridge.tracker
+): List<Skill> {
     val tokens = TokenStore(context)
     val http = OkHttpClient()
     val vault = Vault.open(context, SheetAuthGate())
     val browser = browserStores(context)
     val auth = GoogleAuth(http, tokens, { AgentSettings(context).oauthClientId.takeIf { it.isNotBlank() } })
     val outbox = AttachmentStore(context)
+    val codeStore = CodeProjectStore.open(context)
+    val codeRunner = CodeRunner(
+        store = codeStore,
+        brain = coding,
+        sandboxFor = { kind -> com.maxos.app.code.sandboxFor(kind, AndroidTermuxRunner(context)) },
+        scope = scope,
+        activity = activity,
+        notify = update
+    )
     val gmail = GmailClient(
         http,
         { auth.accessToken() },
@@ -70,15 +93,25 @@ fun phoneSkills(context: Context): List<Skill> {
         GmailSkill(gmail, attachmentSource = { name -> outbox.resolve(name) }, saveAttachment = { name, bytes -> saveToDownloads(context, name, bytes) }),
         VaultSkill(vault),
         StudioSkill(),
+        CodeSkill(
+            runner = codeRunner,
+            store = codeStore,
+            termuxRunner = AndroidTermuxRunner(context),
+            export = { project -> CodeExports.save(context, project) },
+            share = { project -> CodeExports.share(context, project) },
+            openScreen = { com.maxos.app.ui.MainActivity.showCode(context) }
+        ),
         GameSkill(),
         ReminderSkill(reminderStore(context), AndroidReminderClock(context))
     )
 }
 
 private suspend fun saveToDownloads(context: Context, name: String, bytes: ByteArray): String? = withContext(Dispatchers.IO) {
-    val base = context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
-    val dir = File(base, "Email").apply { mkdirs() }
-    val file = File(dir, name)
-    file.writeBytes(bytes)
-    file.absolutePath
+    runCatching {
+        val base = context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+        val dir = File(base, "Email").apply { mkdirs() }
+        val file = File(dir, name)
+        file.writeBytes(bytes)
+        file.absolutePath
+    }.getOrNull()
 }

@@ -225,7 +225,12 @@ class MaxOsForegroundService : LifecycleService() {
             memory = memory,
             conversation = conversation,
             actionDelay = { settings.actionDelayMs },
-            skills = phoneSkills(this),
+            skills = phoneSkills(
+                this,
+                scope = lifecycleScope,
+                coding = { prompt -> gateway.router.chat(com.maxos.app.brains.BrainRole.CODING, prompt) },
+                update = { text -> manager?.pushUpdate(text) }
+            ),
             openCamera = { openActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)) },
             locked = { getSystemService(KeyguardManager::class.java).isDeviceLocked }
         )

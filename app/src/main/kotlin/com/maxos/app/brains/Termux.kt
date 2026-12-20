@@ -42,16 +42,16 @@ object TermuxBootstrap {
     fun command(script: String, password: String): String = "export OPENCODE_SERVER_PASSWORD=" + shellQuote(password) + "\n" + script
 
     /** Builds a Termux RUN_COMMAND intent that starts the local server with the saved password. */
-    fun runCommandIntent(script: String, password: String, background: Boolean = true, packageName: String = TERMUX_PACKAGE): Intent {
-        val command = command(script, password)
-        return Intent(RUN_COMMAND_ACTION).apply {
-            `package` = packageName
-            putExtra(RUN_COMMAND_PATH, BASH_PATH)
-            putExtra(RUN_COMMAND_ARGUMENTS, arrayOf("-c", command))
-            putExtra(RUN_COMMAND_WORKDIR, HOME_PATH)
-            putExtra(RUN_COMMAND_BACKGROUND, background)
-            putExtra(RUN_COMMAND_SESSION_ACTION, "0")
-        }
+    fun runCommandIntent(script: String, password: String, background: Boolean = true, packageName: String = TERMUX_PACKAGE): Intent = scriptIntent(command(script, password), background, packageName)
+
+    /** Builds a Termux RUN_COMMAND intent for a fixed script with no extra environment. */
+    fun scriptIntent(script: String, background: Boolean = true, packageName: String = TERMUX_PACKAGE): Intent = Intent(RUN_COMMAND_ACTION).apply {
+        `package` = packageName
+        putExtra(RUN_COMMAND_PATH, BASH_PATH)
+        putExtra(RUN_COMMAND_ARGUMENTS, arrayOf("-c", script))
+        putExtra(RUN_COMMAND_WORKDIR, HOME_PATH)
+        putExtra(RUN_COMMAND_BACKGROUND, background)
+        putExtra(RUN_COMMAND_SESSION_ACTION, "0")
     }
 
     fun stopIntent(packageName: String = TERMUX_PACKAGE): Intent = Intent(RUN_COMMAND_ACTION).apply {
