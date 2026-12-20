@@ -278,7 +278,7 @@ fun SettingsScreen(
             LinkRow("Max Studio", "Draw, 3D, images, documents and code") { onOpenStudio() }
         }
         Section("System") {
-            LinkRow("Shut Down App", "Completely disable the voice agent. Orb disappears. Wake word will not work.") { onShutdown() }
+            LinkRow("Shut Down App", "Completely disable the voice agent. Orb disappears. Wake word will not work.") { confirmShutdown = true }
         }
         Section("Privacy") {
             Text("Auto-clear conversation", style = MaterialTheme.typography.bodyLarge)
