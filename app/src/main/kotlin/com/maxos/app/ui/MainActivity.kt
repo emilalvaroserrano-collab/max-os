@@ -231,7 +231,13 @@ class MainActivity : ComponentActivity() {
                 onOpenBrowser = { browserUrl = "https://duckduckgo.com" },
                 onOpenStudio = { com.maxos.app.studio.StudioHolder.open?.invoke() ?: run { studioOpen = true } },
                 onOpenVault = { page = Page.VAULT },
-                onOpenBrains = { page = Page.BRAINS }
+                onOpenBrains = { page = Page.BRAINS },
+                onShutdown = {
+                    setWakeWord(false)
+                    if (state.active) MaxOsForegroundService.stop(this)
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    finishAffinity()
+                }
             )
         }
 

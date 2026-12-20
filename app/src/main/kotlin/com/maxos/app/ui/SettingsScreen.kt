@@ -102,6 +102,31 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     var confirmAutonomous by remember { mutableStateOf(false) }
+    var confirmShutdown by remember { mutableStateOf(false) }
+
+    if (confirmShutdown) {
+        AlertDialog(
+            onDismissRequest = { confirmShutdown = false },
+            title = { Text("Shut down Max OS?") },
+            text = {
+                Text(
+                    "This stops any running session and turns off \"Hey Max\". The floating orb goes away once " +
+                        "you turn off Max's accessibility service on the next screen. You can reopen Max any time."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmShutdown = false
+                        onShutdown()
+                    }
+                ) { Text("Shut down") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmShutdown = false }) { Text("Cancel") }
+            }
+        )
+    }
 
     if (confirmAutonomous) {
         AlertDialog(

@@ -1,5 +1,7 @@
 package com.maxos.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -138,45 +140,6 @@ fun BrainsScreen(onBack: () -> Unit) {
                             }
                         }
                     ) { Text("Start gateway") }
-
-                
-                // Screen share mode selector
-                Section("Screen share mode") {
-                    Text(
-                        "Choose screen share mode:",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Mode:", style = MaterialTheme.typography.bodySmall)
-                        DropdownMenu(
-                            expanded = false,
-                            onDismissRequest = { }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Max OS (existing)") },
-                                onClick = {
-                                    message = "Using Max OS screen share (existing mode)"
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Gemini Live API") },
-                                onClick = {
-                                    message = "Starting Gemini Live API screen share..."
-                                }
-                            )
-                        }
-                    }
-                    Text(
-                        "Max OS: Native Android screenshots + ML Kit OCR (5 min max, visible sign)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        "Gemini Live AI: Real-time AI analysis via Gemini Live 1 API",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
                 } else {
                     Button(
                         enabled = !busy,
@@ -188,9 +151,11 @@ fun BrainsScreen(onBack: () -> Unit) {
                     Button(
                         enabled = !busy,
                         onClick = {
-                            message = "Termux install command: pkg install opencode\\nopencode serve --hostname 127.0.0.1 --port 4096"
+                            val clipboard = context.getSystemService(ClipboardManager::class.java)
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("Termux install command", INSTALL_COMMAND))
+                            message = "Install command copied. Paste it in Termux."
                         }
-                    ) { Text("Copy command") }
+                    ) { Text("Copy install command") }
                 }
                 TextButton(
                     enabled = !busy,
@@ -368,3 +333,6 @@ private fun RolePicker(
         }
     }
 }
+
+/** What to paste into Termux to install OpenCode and serve it for Max. */
+private const val INSTALL_COMMAND = "pkg install opencode\nopencode serve --hostname 127.0.0.1 --port 4096"
