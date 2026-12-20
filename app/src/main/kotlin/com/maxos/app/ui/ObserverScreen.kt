@@ -187,10 +187,17 @@ private fun UnlockedPanel(session: ObserverSession, onLocked: () -> Unit) {
         OutlinedButton(onClick = {
             scope.launch {
                 val text = runCatching { withContext(Dispatchers.IO) { reports.report(session) } }.getOrElse { return@launch onLocked() }
-                val where = withContext(Dispatchers.IO) { download(context, text) }
+                val where = withContext(Dispatchers.IO) { download(context, text, CapabilityReport.FILE_NAME, "text/plain") }
                 Toast.makeText(context, where?.let { "Saved ${CapabilityReport.FILE_NAME} to $it." } ?: "Couldn't save the file. Check storage space and try again.", Toast.LENGTH_LONG).show()
             }
         }) { Text("Download TXT") }
+        OutlinedButton(onClick = {
+            scope.launch {
+                val text = runCatching { withContext(Dispatchers.IO) { reports.reportJson(session) } }.getOrElse { return@launch onLocked() }
+                val where = withContext(Dispatchers.IO) { download(context, text, CapabilityReport.JSON_FILE_NAME, "application/json") }
+                Toast.makeText(context, where?.let { "Saved ${CapabilityReport.JSON_FILE_NAME} to $it." } ?: "Couldn't save the file. Check storage space and try again.", Toast.LENGTH_LONG).show()
+            }
+        }) { Text("Download JSON") }
     }
     SelectionContainer {
         Text(
@@ -294,12 +301,12 @@ private fun copy(context: Context, text: String): String = runCatching {
 }.getOrElse { "Couldn't reach the clipboard. Try again, or use Download TXT." }
 
 /** UTF-8 text file in Download (Android 10+), or the app's own download folder before that. */
-private fun download(context: Context, text: String): String? = runCatching {
+private fun download(context: Context, text: String, name: String, mime: String): String? = runCatching {
     val bytes = text.toByteArray(Charsets.UTF_8)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, CapabilityReport.FILE_NAME)
-            put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
             put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
@@ -310,7 +317,7 @@ private fun download(context: Context, text: String): String? = runCatching {
         Environment.DIRECTORY_DOWNLOADS
     } else {
         val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
-        File(dir, CapabilityReport.FILE_NAME).writeBytes(bytes)
+        File(dir, name).writeBytes(bytes)
         dir.absolutePath
     }
 }.getOrNull()

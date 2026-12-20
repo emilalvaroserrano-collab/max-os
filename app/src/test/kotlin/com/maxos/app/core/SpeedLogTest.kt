@@ -4,30 +4,33 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SpeedLogTest {
-    @Test
-    fun percentilesUseNearestRank() {
-        val s = SpeedLog.of(listOf(100, 200, 300, 400, 500, 600, 700, 800, 900, 1000))
-        assertEquals(10, s.count)
-        assertEquals(500, s.p50)
-        assertEquals(900, s.p90)
-        assertEquals(1000, s.p95)
+    @Test fun percentilesUseNearestRank() {
+        val stats = SpeedLog.of((1L..100L).toList())
+        assertEquals(100, stats.count)
+        assertEquals(50, stats.p50)
+        assertEquals(90, stats.p90)
+        assertEquals(95, stats.p95)
+        assertEquals(99, stats.p99)
     }
 
-    @Test
-    fun groupsByToolAndKeepsTheLastFifty() {
+    @Test fun smallSamplesDoNotOverflow() {
+        val one = SpeedLog.of(listOf(42))
+        assertEquals(SpeedLog.Stats(1, 42, 42, 42, 42), one)
+        val two = SpeedLog.of(listOf(10, 20))
+        assertEquals(10, two.p50)
+        assertEquals(20, two.p99)
+    }
+
+    @Test fun emptySamplesAreZero() {
+        assertEquals(SpeedLog.Stats(0, 0, 0, 0, 0), SpeedLog.of(emptyList()))
+    }
+
+    @Test fun recordingKeepsTheLastFifty() {
         SpeedLog.reset()
         repeat(60) { SpeedLog.record("tap", it.toLong()) }
-        SpeedLog.record("read_screen", 12, bytes = 900)
         assertEquals(SpeedLog.KEEP, SpeedLog.samples.value.size)
-        val tap = SpeedLog.stats().getValue("tap")
-        assertEquals(49, tap.count)
-        assertEquals(1, SpeedLog.stats().getValue("read_screen").count)
-        assertEquals(900, SpeedLog.samples.value.last().bytes)
+        assertEquals(10L, SpeedLog.samples.value.first().ms)
+        assertEquals(59L, SpeedLog.samples.value.last().ms)
         SpeedLog.reset()
-    }
-
-    @Test
-    fun emptyIsZero() {
-        assertEquals(SpeedLog.Stats(0, 0, 0, 0), SpeedLog.of(emptyList()))
     }
 }

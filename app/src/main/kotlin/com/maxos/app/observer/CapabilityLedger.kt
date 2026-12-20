@@ -6,6 +6,14 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 
 /** Storage for capability records and their history. [SqliteCapabilityDb] on the phone, a map in tests. */
 interface CapabilityDb {
@@ -149,7 +157,9 @@ class CapabilityLedger(private val db: CapabilityDb, private val clock: () -> Lo
 /** The plain-text engineering report, generated from the records every time. */
 object CapabilityReport {
     const val FILE_NAME = "max-capability-observations.txt"
+    const val JSON_FILE_NAME = "max-capability-observations.json"
     private val RULE = "=".repeat(60)
+    private val JSON = Json { prettyPrint = true }
 
     fun render(records: List<CapabilityRecord>, observerStatus: String, now: Long): String {
         val sorted = CapabilityLedger.sorted(records)
@@ -190,6 +200,50 @@ object CapabilityReport {
         sb.append("END OF REPORT\n")
         sb.append(RULE).append('\n')
         return sb.toString()
+    }
+
+    /** The same report as machine-readable JSON, for issue trackers and release evidence. */
+    fun renderJson(records: List<CapabilityRecord>, observerStatus: String, now: Long): String {
+        val sorted = CapabilityLedger.sorted(records)
+        val root = buildJsonObject {
+            put("generated_at", CapabilityLedger.stamp(now))
+            put("generated_at_ms", now)
+            put("observer_status", observerStatus)
+            putJsonObject("summary") {
+                put("total", sorted.size)
+                put("open", sorted.count { it.status.unresolved })
+                put("resolved", sorted.count { it.status == GapStatus.RESOLVED || it.status == GapStatus.VERIFIED })
+                put("dismissed", sorted.count { it.status == GapStatus.DISMISSED })
+            }
+            putJsonArray("records") {
+                sorted.forEach { r ->
+                    addJsonObject {
+                        put("id", r.id)
+                        put("capability_key", r.capabilityKey)
+                        put("title", r.title)
+                        put("category", r.category.name)
+                        put("priority", r.priority.name)
+                        put("priority_label", r.priority.label)
+                        put("status", r.status.name)
+                        put("user_request", r.userRequest)
+                        put("max_response_summary", r.maxResponseSummary)
+                        put("missing_capability", r.missingCapability)
+                        r.rootCause?.let { put("root_cause", it) }
+                        put("root_cause_verified", r.rootCauseVerified)
+                        put("required_component", r.requiredComponent)
+                        put("recommended_solution", r.recommendedSolution)
+                        put("affected_platform", r.affectedPlatform)
+                        put("occurrence_count", r.occurrenceCount)
+                        put("first_detected_at", CapabilityLedger.stamp(r.firstDetectedAt))
+                        put("last_detected_at", CapabilityLedger.stamp(r.lastDetectedAt))
+                        put("first_detected_at_ms", r.firstDetectedAt)
+                        put("last_detected_at_ms", r.lastDetectedAt)
+                        r.resolutionNotes?.let { put("resolution_notes", it) }
+                    }
+                }
+            }
+        }
+        return JSON.encodeToString(JsonObject.serializer(), root) + "\n"
     }
 
     private fun field(sb: StringBuilder, name: String, value: String) {

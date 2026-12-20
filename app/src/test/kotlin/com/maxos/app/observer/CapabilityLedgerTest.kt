@@ -6,6 +6,11 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 class CapabilityLedgerTest {
     private var now = 1_000_000L
@@ -125,5 +130,36 @@ class CapabilityLedgerTest {
 
     @Test fun emptyReportSaysSo() {
         assertTrue(CapabilityReport.render(emptyList(), "IDLE", now).contains("No capability gaps have been observed yet."))
+    }
+
+    @Test fun jsonReportIsMachineReadableAndMatchesTheTextReport() {
+        ledger.record(obs("low", missing = "Low thing", priority = GapPriority.P3))
+        val high = ledger.record(obs("high", missing = "High thing", priority = GapPriority.P1))
+        ledger.setStatus(high.rowId, GapStatus.RESOLVED, "fixed")
+        val text = CapabilityReport.renderJson(ledger.records(), "ACTIVE", now)
+        val root = Json.parseToJsonElement(text).jsonObject
+        assertEquals("ACTIVE", root["observer_status"]?.jsonPrimitive?.content)
+        val summary = root["summary"]!!.jsonObject
+        assertEquals(2, summary["total"]?.jsonPrimitive?.int)
+        assertEquals(1, summary["open"]?.jsonPrimitive?.int)
+        assertEquals(1, summary["resolved"]?.jsonPrimitive?.int)
+        val records = root["records"]!!.jsonArray
+        assertEquals(2, records.size)
+        val open = records[0].jsonObject
+        assertEquals("CAP-000001", open["id"]?.jsonPrimitive?.content)
+        assertEquals("P3", open["priority"]?.jsonPrimitive?.content)
+        assertEquals("OPEN", open["status"]?.jsonPrimitive?.content)
+        val resolved = records[1].jsonObject
+        assertEquals("CAP-000002", resolved["id"]?.jsonPrimitive?.content)
+        assertEquals("P1", resolved["priority"]?.jsonPrimitive?.content)
+        assertEquals("HIGH", resolved["priority_label"]?.jsonPrimitive?.content)
+        assertEquals("RESOLVED", resolved["status"]?.jsonPrimitive?.content)
+        assertTrue(resolved["resolution_notes"]?.jsonPrimitive?.content.orEmpty().contains("RESOLVED: fixed"))
+    }
+
+    @Test fun emptyJsonReportIsStillValid() {
+        val root = Json.parseToJsonElement(CapabilityReport.renderJson(emptyList(), "IDLE", now)).jsonObject
+        assertEquals(0, root["summary"]!!.jsonObject["total"]?.jsonPrimitive?.int)
+        assertEquals(0, root["records"]!!.jsonArray.size)
     }
 }
