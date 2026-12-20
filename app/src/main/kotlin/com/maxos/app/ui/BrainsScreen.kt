@@ -138,6 +138,45 @@ fun BrainsScreen(onBack: () -> Unit) {
                             }
                         }
                     ) { Text("Start gateway") }
+
+                
+                // Screen share mode selector
+                Section("Screen share mode") {
+                    Text(
+                        "Choose screen share mode:",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Mode:", style = MaterialTheme.typography.bodySmall)
+                        DropdownMenu(
+                            expanded = false,
+                            onDismissRequest = { }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Max OS (existing)") },
+                                onClick = {
+                                    message = "Using Max OS screen share (existing mode)"
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Gemini Live API") },
+                                onClick = {
+                                    message = "Starting Gemini Live API screen share..."
+                                }
+                            )
+                        }
+                    }
+                    Text(
+                        "Max OS: Native Android screenshots + ML Kit OCR (5 min max, visible sign)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "Gemini Live AI: Real-time AI analysis via Gemini Live 1 API",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 } else {
                     Button(
                         enabled = !busy,

@@ -98,6 +98,7 @@ fun SettingsScreen(
     onOpenStudio: () -> Unit = {},
     onOpenVault: () -> Unit = {},
     onOpenBrains: () -> Unit = {},
+    onShutdown: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var confirmAutonomous by remember { mutableStateOf(false) }
@@ -250,6 +251,9 @@ fun SettingsScreen(
         }
         Section("Create") {
             LinkRow("Max Studio", "Draw, 3D, images, documents and code") { onOpenStudio() }
+        }
+        Section("System") {
+            LinkRow("Shut Down App", "Completely disable the voice agent. Orb disappears. Wake word will not work.") { onShutdown() }
         }
         Section("Privacy") {
             Text("Auto-clear conversation", style = MaterialTheme.typography.bodyLarge)
