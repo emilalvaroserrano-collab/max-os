@@ -7,7 +7,9 @@ import com.maxos.app.browser.BrowserHolder
 import com.maxos.app.browser.BrowserSkill
 import com.maxos.app.browser.browserStores
 import com.maxos.app.browser.openSecureTab
+import com.maxos.app.connectors.AttachmentStore
 import com.maxos.app.connectors.GmailClient
+import com.maxos.app.connectors.GoogleAuth
 import com.maxos.app.core.ActivityBridge
 import com.maxos.app.skills.AndroidPhoneApps
 import com.maxos.app.skills.DirectSkill
@@ -20,12 +22,16 @@ import com.maxos.app.skills.ReminderSkill
 import com.maxos.app.skills.RoutineSkill
 import com.maxos.app.skills.Skill
 import com.maxos.app.skills.VaultSkill
+import com.maxos.app.storage.AgentSettings
 import com.maxos.app.storage.SheetAuthGate
 import com.maxos.app.storage.TokenStore
 import com.maxos.app.storage.Vault
 import com.maxos.app.storage.reminderStore
 import com.maxos.app.storage.routineStore
 import com.maxos.app.studio.StudioSkill
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 
@@ -35,6 +41,13 @@ fun phoneSkills(context: Context): List<Skill> {
     val http = OkHttpClient()
     val vault = Vault.open(context, SheetAuthGate())
     val browser = browserStores(context)
+    val auth = GoogleAuth(http, tokens, { AgentSettings(context).oauthClientId.takeIf { it.isNotBlank() } })
+    val outbox = AttachmentStore(context)
+    val gmail = GmailClient(
+        http,
+        { auth.accessToken() },
+        refresh = { auth.forceRefresh() }
+    )
     return listOf(
         DirectSkill(AndroidPhoneApps(context)),
         BrowserSkill(
@@ -54,10 +67,18 @@ fun phoneSkills(context: Context): List<Skill> {
         ListAppsSkill(InstalledApps.get(context)::live),
         RoutineSkill(routineStore(context), InstalledApps.get(context)::live) { MaxOsAccessibilityService.instance.value != null },
         NotificationSkill(MaxNotificationListener.inbox),
-        GmailSkill(GmailClient(http, { tokens.google() })),
+        GmailSkill(gmail, attachmentSource = { name -> outbox.resolve(name) }, saveAttachment = { name, bytes -> saveToDownloads(context, name, bytes) }),
         VaultSkill(vault),
         StudioSkill(),
         GameSkill(),
         ReminderSkill(reminderStore(context), AndroidReminderClock(context))
     )
+}
+
+private suspend fun saveToDownloads(context: Context, name: String, bytes: ByteArray): String? = withContext(Dispatchers.IO) {
+    val base = context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+    val dir = File(base, "Email").apply { mkdirs() }
+    val file = File(dir, name)
+    file.writeBytes(bytes)
+    file.absolutePath
 }

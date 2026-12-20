@@ -799,7 +799,7 @@ class ToolRouter(
             "web_tabs", "web_look", "web_tap", "web_drag", "web_keys", "stop_game",
             "play_game",
             "vault_save", "vault_fill", "vault_list", "vault_show", "vault_delete",
-            "email_search", "email_read", "email_draft", "email_send",
+            "email_search", "email_read", "email_draft", "email_send", "email_save_attachment",
             "studio_draw", "studio_edit", "studio_look", "studio_clear", "studio_undo", "studio_scene3d",
             "studio_image", "doc_create", "doc_edit", "doc_export", "doc_open",
             "code_task", "code_run", "code_test", "code_status", "code_stop", "code_show", "code_export",

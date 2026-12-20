@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
         if (Build.VERSION.SDK_INT >= 31) splashScreen.setOnExitAnimationListener(::shrinkIntoOrb)
+        com.maxos.app.connectors.OAuthRouter.handle(intent?.dataString)
         val keys = SecureApiKeyStore(this)
         setContent {
             MaxTheme {
@@ -325,6 +326,12 @@ class MainActivity : ComponentActivity() {
                 }
             )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        com.maxos.app.connectors.OAuthRouter.handle(intent.dataString)
     }
 
     /** The splash orb shrinks into the one on Home, unless animations are off. */

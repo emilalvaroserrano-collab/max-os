@@ -82,6 +82,7 @@ fun ConnectionsSection(onOpenAppSettings: () -> Unit) {
             TextButton(onClick = onOpenAppSettings) { Text("Open App info") }
         }
         if (notes) NotificationApps(refresh)
+        GmailSection()
     }
 
     val routines = remember(refresh) { routineStore(context).all }
