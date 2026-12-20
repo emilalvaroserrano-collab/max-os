@@ -146,6 +146,12 @@ fun BrainsScreen(onBack: () -> Unit) {
                             message = "After installing Termux, come back and refresh."
                         }
                     ) { Text("Get Termux") }
+                    Button(
+                        enabled = !busy,
+                        onClick = {
+                            message = "Termux install command: pkg install opencode\\nopencode serve --hostname 127.0.0.1 --port 4096"
+                        }
+                    ) { Text("Copy command") }
                 }
                 TextButton(
                     enabled = !busy,
