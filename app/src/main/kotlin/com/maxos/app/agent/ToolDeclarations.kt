@@ -56,7 +56,7 @@ object ToolDeclarations {
  {"name":"web_fill","description":"Fill several page fields by name. submit sends the form; that needs the user's yes.","parameters":{"type":"OBJECT","properties":{"fields":{"type":"ARRAY","items":{"type":"OBJECT","properties":{"field":{"type":"STRING"},"value":{"type":"STRING"}},"required":["field","value"]}},"submit":{"type":"BOOLEAN"}},"required":["fields"]}},
  {"name":"web_scroll","description":"Scroll the page up or down.","parameters":{"type":"OBJECT","properties":{"direction":{"type":"STRING","enum":["up","down"]}},"required":["direction"]}},
  {"name":"web_back","description":"Go back one page.","parameters":{"type":"OBJECT","properties":{}}},
- {"name":"web_tabs","description":"List or switch browser tabs.","parameters":{"type":"OBJECT","properties":{"action":{"type":"STRING","enum":["list","switch","close"]},"index":{"type":"INTEGER"}},"required":["action"]}},
+ {"name":"web_tabs","description":"List, open, switch or close browser tabs.","parameters":{"type":"OBJECT","properties":{"action":{"type":"STRING","enum":["list","new","switch","close"]},"index":{"type":"INTEGER"}},"required":["action"]}},
  {"name":"web_look","description":"Take one screenshot of the current page.","parameters":{"type":"OBJECT","properties":{}}},
  {"name":"web_tap","description":"Tap a point on the page in screenshot pixels.","parameters":{"type":"OBJECT","properties":{"x":{"type":"INTEGER"},"y":{"type":"INTEGER"}},"required":["x","y"]}},
  {"name":"web_drag","description":"Press and drag on the page.","parameters":{"type":"OBJECT","properties":{"x":{"type":"INTEGER"},"y":{"type":"INTEGER"},"to_x":{"type":"INTEGER"},"to_y":{"type":"INTEGER"}},"required":["x","y","to_x","to_y"]}},

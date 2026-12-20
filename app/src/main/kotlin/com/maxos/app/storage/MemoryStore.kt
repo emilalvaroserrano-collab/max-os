@@ -1,7 +1,6 @@
 package com.maxos.app.storage
 
 import android.content.Context
-import android.content.SharedPreferences
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -18,7 +17,7 @@ class MemoryStore(
     private val load: (String) -> String?,
     private val save: (String, String?) -> Unit
 ) {
-    constructor(prefs: SharedPreferences) : this(
+    constructor(prefs: SecretPrefs) : this(
         { prefs.getString(it, null) },
         { k, v -> prefs.edit().putString(k, v).apply() }
     )

@@ -35,6 +35,92 @@ class BrowserTest {
         assertFalse(BrowserRouter.isSensitive("https://example.com", listOf("bank")))
     }
 
+    @Test fun historyIsBoundedDedupedAndOnlyHttp() {
+        val disk = mutableMapOf<String, String?>()
+        var now = 100L
+        val history = BrowserHistoryStore(disk::get, disk::set, { now }, max = 3)
+        history.record("https://a.example", "A")
+        now += 1
+        history.record("https://b.example", "B")
+        now += 1
+        history.record("https://a.example", "A2")
+        history.record("javascript:alert(1)", "bad")
+        now += 1
+        history.record("https://c.example", "C")
+        now += 1
+        history.record("https://d.example", "D")
+        val recent = history.recent()
+        assertEquals(listOf("https://d.example", "https://c.example", "https://a.example"), recent.map { it.url })
+        history.clear()
+        assertTrue(history.recent().isEmpty())
+    }
+
+    @Test fun sitePrefsRememberAndValidateEngines() {
+        val disk = mutableMapOf<String, String?>()
+        val prefs = SiteEnginePrefs(disk::get, disk::set)
+        prefs.setEngine("Accounts.Example.com", BrowserRouter.CHROME)
+        assertEquals(BrowserRouter.CHROME, SiteEnginePrefs(disk::get, disk::set).engineFor("accounts.example.com"))
+        prefs.setEngine("evil.example", "javascript")
+        assertEquals(null, prefs.engineFor("evil.example"))
+        prefs.clear()
+        assertEquals(null, prefs.engineFor("accounts.example.com"))
+    }
+
+    @Test fun tabsListSwitchAndClose() {
+        val tabs = BrowserTabs()
+        assertEquals("about:blank", tabs.activeUrl())
+        tabs.open("https://a.example")
+        tabs.open("https://b.example", newTab = true)
+        assertEquals(2, tabs.list().size)
+        assertEquals("https://b.example", tabs.activeUrl())
+        assertEquals("https://a.example", tabs.switchTo(1))
+        assertTrue(tabs.close(2))
+        assertFalse(tabs.close())
+        repeat(10) { tabs.open("https://x$it.example", newTab = true) }
+        assertEquals(5, tabs.list().size)
+    }
+
+    @Test fun addressNormalizationSearchesBadSchemes() {
+        assertEquals("https://example.com/a", BrowserRouter.normalizeAddress("example.com/a"))
+        assertEquals("https://duckduckgo.com/?q=hello%20world", BrowserRouter.normalizeAddress("hello world"))
+        assertEquals("https://duckduckgo.com/?q=javascript%3Aalert%281%29", BrowserRouter.normalizeAddress("javascript:alert(1)"))
+        assertEquals("about:blank", BrowserRouter.normalizeAddress("  "))
+        assertTrue(BrowserRouter.normalizeAddress("what is this").startsWith("https://duckduckgo.com/?q="))
+    }
+
+    @Test fun opensInExistingWebEngineWithoutReopeningActivity() = runTest {
+        val calls = ArrayList<String>()
+        val engine = fakeEngine { calls += it }
+        var openedActivity = 0
+        val skill = BrowserSkill({ engine }, { _, _ -> openedActivity++ }, listOf("bank"))
+        val step = skill.prepare("web_open", buildJsonObject { put("url", "https://example.com/a") }) { false }
+        assertTrue(step is Step.Result)
+        assertEquals(ToolStatus.DONE, (step as Step.Result).result.status)
+        assertEquals(listOf("open https://example.com/a"), calls)
+        assertEquals(0, openedActivity)
+    }
+
+    private fun fakeEngine(onOpen: (String) -> Unit): BrowserEngine = object : BrowserEngine {
+        override val engine = "webview"
+        override val url = "https://example.com"
+        override suspend fun open(target: String): com.maxos.app.agent.ToolResult {
+            onOpen("open $target")
+            return com.maxos.app.agent.ToolResult.done("Loaded $target.")
+        }
+        override suspend fun digest() = null
+        override suspend fun click(id: String) = true
+        override suspend fun type(id: String, text: String, submit: Boolean) = true
+        override suspend fun fill(fields: List<Pair<String, String>>, submit: Boolean) = true
+        override suspend fun scroll(direction: String) = true
+        override suspend fun back() = true
+        override suspend fun tabs(action: String, index: Int?) = "1"
+        override suspend fun tap(x: Int, y: Int) = true
+        override suspend fun drag(a: Int, b: Int, c: Int, d: Int) = true
+        override suspend fun keys(keys: List<String>, holdMs: Long) = true
+        override suspend fun screenshot() = null
+        override suspend fun closeTab(index: Int?) = true
+    }
+
     @Test fun formSubmitIsHeld() = runTest {
         val engine = object : BrowserEngine {
             override val engine = "test"

@@ -293,7 +293,7 @@ How you work:
   - Notifications: read, rank, reply. Sign-in codes are masked on the phone; banking apps and apps the user switched off are never read.
   - Reminders: by time, or on arriving/leaving a saved place; `act` ones start a session by themselves if the wake word is on, otherwise from the notification. **Place reminders not tested outdoors.**
   - Live camera and screen (`watch`).
-- [ ] Replace deprecated `EncryptedSharedPreferences`.
+- [x] Replace deprecated `EncryptedSharedPreferences` (Keystore-sealed `SecretPrefs`; dependency removed).
 
 ### M7 — 0.7.0: fast, capable, visible (change request A–F)
 

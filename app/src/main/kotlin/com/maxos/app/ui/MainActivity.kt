@@ -107,6 +107,10 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) {
             browserUrl = takeBrowser()
             studioOpen = takeStudio()
+            browserRequests.collect { url ->
+                pendingBrowser = null
+                browserUrl = url
+            }
         }
 
         // The user comes back here from system settings, so look again each time.
@@ -342,8 +346,11 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Voice can open the browser even when MainActivity is not in front. */
         @Volatile private var pendingBrowser: String? = null
+        private val browserRequests = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
+
         fun openBrowser(context: android.content.Context, url: String) {
             pendingBrowser = url
+            browserRequests.tryEmit(url)
             context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         }
         fun takeBrowser(): String? = pendingBrowser.also { pendingBrowser = null }
