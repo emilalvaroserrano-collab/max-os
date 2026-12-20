@@ -22,6 +22,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Surface
@@ -44,6 +45,7 @@ import com.maxos.app.core.AgentStateHolder
 import com.maxos.app.service.MaxOsForegroundService
 import com.maxos.app.storage.AgentSettings
 import com.maxos.app.storage.ControlMode
+import com.maxos.app.storage.ConversationStore
 import com.maxos.app.storage.MemoryStore
 import com.maxos.app.storage.SecureApiKeyStore
 import com.maxos.app.storage.UsageStore
@@ -60,7 +62,7 @@ class MainActivity : ComponentActivity() {
         val keys = SecureApiKeyStore(this)
         setContent {
             MaxTheme {
-                Surface(Modifier.fillMaxSize()) { Box(Modifier.systemBarsPadding()) { Root(keys) } }
+                Surface(Modifier.fillMaxSize()) { Box(Modifier.systemBarsPadding().imePadding()) { Root(keys) } }
             }
         }
     }
@@ -86,7 +88,7 @@ class MainActivity : ComponentActivity() {
         var onboarded by remember { mutableStateOf(settings.onboarded) }
         var disclosed by rememberSaveable { mutableStateOf(false) }
         // The volume buttons follow whatever is audible: the call-style session, or voice samples.
-        LaunchedEffect(state.active) { volumeControlStream = if (state.active) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC }
+        LaunchedEffect(state.active, state.textOnly) { volumeControlStream = if (state.active && !state.textOnly) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC }
         var controlMode by remember { mutableStateOf(settings.controlMode) }
         var powerInputOn by remember { mutableStateOf(settings.powerInput) }
         var diagLowThinking by remember { mutableStateOf(settings.diagLowThinking) }
@@ -98,34 +100,57 @@ class MainActivity : ComponentActivity() {
             MaxOsForegroundService.applyWakeSetting(this)
         }
         var voiceGain by remember { mutableStateOf(settings.voiceGain) }
+        var actionTrailOn by remember { mutableStateOf(settings.actionTrail) }
+        var autoClearDays by remember { mutableStateOf(settings.autoClearDays) }
 
         // The user comes back here from system settings, so look again each time.
-        LifecycleResumeEffect(Unit) {
+        LifecycleResumeEffect(phone) {
+            val activePhone = phone
+            activePhone?.setAppVisible(true)
             hasMic = granted(Manifest.permission.RECORD_AUDIO)
             hasNotif = notificationsGranted()
             wakeWordOn = settings.wakeWord // the notification can turn it off
             if (wakeWordOn && hasMic && hasKey) MaxOsForegroundService.applyWakeSetting(this@MainActivity)
-            onPauseOrDispose { }
+            onPauseOrDispose { activePhone?.setAppVisible(false) }
         }
 
+        var pendingVoice by remember { mutableStateOf(false) }
+        fun startVoice() {
+            if (state.textOnly) MaxOsForegroundService.voice(this) else MaxOsForegroundService.start(this)
+        }
         val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
             hasMic = granted(Manifest.permission.RECORD_AUDIO)
             hasNotif = notificationsGranted()
+            if (pendingVoice && hasMic) startVoice()
+            pendingVoice = false
             // After two refusals Android stops asking; App info is then the only way.
             if (result.any { (name, ok) -> !ok && !shouldShowRequestPermissionRationale(name) }) openAppInfo()
         }
         val requestPermissions = {
             val wanted = buildList {
-                add(Manifest.permission.RECORD_AUDIO)
+                if (!hasMic) add(Manifest.permission.RECORD_AUDIO)
                 if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
             }
             launcher.launch(wanted.toTypedArray())
+        }
+
+        val voiceRequest: () -> Unit = {
+            if (granted(Manifest.permission.RECORD_AUDIO)) {
+                startVoice()
+            } else {
+                pendingVoice = true
+                launcher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+            }
         }
 
         val settingsPage = @Composable {
             BackHandler { page = Page.HOME }
             SettingsScreen(
                 scroll = settingsScroll,
+                instructions = memory.instructions,
+                onInstructions = memory::saveInstructions,
+                actionDelay = settings.actionDelayMs,
+                onActionDelay = { settings.actionDelayMs = it },
                 voice = picked,
                 sessionActive = state.active,
                 onVoiceChange = pickVoice,
@@ -169,12 +194,27 @@ class MainActivity : ComponentActivity() {
                 onDiagLowThinkingChange = { on ->
                     settings.diagLowThinking = on
                     diagLowThinking = on
+                },
+                actionTrailOn = actionTrailOn,
+                onActionTrailChange = {
+                    settings.actionTrail = it
+                    phone?.setActionTrail(it)
+                    actionTrailOn = it
+                },
+                autoClearDays = autoClearDays,
+                onAutoClearDaysChange = {
+                    settings.autoClearDays = it
+                    autoClearDays = it
+                },
+                onClearConversation = {
+                    if (state.active) MaxOsForegroundService.stop(this)
+                    ConversationStore.open(this).clear()
                 }
             )
         }
 
         if (state.camera) {
-            val close = { AgentStateHolder.update { it.copy(camera = false) } }
+            val close: () -> Unit = { MaxOsForegroundService.feed(this, "off") }
             BackHandler { close() }
             CameraScreen(voice.displayName, state.captions.joinToString(" "), close)
         } else if (!onboarded) {
@@ -214,7 +254,7 @@ class MainActivity : ComponentActivity() {
             LegalScreen { page = Page.ABOUT }
         } else if (page == Page.SETTINGS) {
             settingsPage()
-        } else if (!(hasKey && hasMic && hasNotif)) {
+        } else if (!hasKey) {
             SetupScreen(
                 hasKey = hasKey,
                 hasMic = hasMic,
@@ -235,15 +275,22 @@ class MainActivity : ComponentActivity() {
                         MaxOsForegroundService.stop(this)
                     } else {
                         AgentStateHolder.reset()
-                        MaxOsForegroundService.start(this)
+                        voiceRequest()
                     }
                 },
+                onMessage = { MaxOsForegroundService.message(this, it) },
+                onVoice = voiceRequest,
+                onTextOnly = { MaxOsForegroundService.textOnly(this) },
+                onTakeOver = {
+                    if (state.takenOver) MaxOsForegroundService.resume(this) else MaxOsForegroundService.takeOver(this)
+                },
+                onScreen = { MaxOsForegroundService.feed(this, if (state.screenShare) "off" else "screen") },
                 onToggleMute = { MaxOsForegroundService.toggleMute(this) },
-                onCamera = { AgentStateHolder.update { it.copy(camera = true) } },
+                onCamera = { MaxOsForegroundService.feed(this, "camera") },
                 onAnswer = { id, approved -> MaxOsForegroundService.answer(this, id, approved) },
                 phoneControlOn = phone != null,
                 wakeWordOn = wakeWordOn,
-                onWakeWordOn = { setWakeWord(true) },
+                onWakeWordOn = { if (hasMic) setWakeWord(true) else requestPermissions() },
                 onOpenSettings = { page = Page.SETTINGS },
                 onChangeKey = {
                     AgentStateHolder.reset()

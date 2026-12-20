@@ -59,8 +59,8 @@ class TouchGestures(private val service: AccessibilityService, private val orb: 
 
     private suspend fun clear(points: List<Pt>, block: suspend () -> Boolean): Boolean {
         val o = orb() ?: return block()
-        o.stepAside(points)
         return try {
+            o.stepAside(points)
             block()
         } finally {
             o.comeBack()

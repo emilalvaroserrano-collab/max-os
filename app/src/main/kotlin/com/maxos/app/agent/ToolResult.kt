@@ -21,11 +21,14 @@ data class ToolResult(
     val status: ToolStatus,
     val summary: String,
     val data: JsonObject? = null,
-    val screenAfter: String? = null
+    val screenAfter: String? = null,
+    /** A5: what is happening now, so Max never describes the screen from memory. */
+    val now: String? = null
 ) {
     fun toJson(): JsonObject = buildJsonObject {
         put("status", status.wire)
         put("summary", summary)
+        now?.let { put("now", it) }
         data?.let { put("data", it) }
         screenAfter?.let { put("screen_after", it) }
     }

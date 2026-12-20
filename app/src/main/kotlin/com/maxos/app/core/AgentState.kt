@@ -14,6 +14,8 @@ data class AgentState(
     val awaitingConfirmation: Boolean = false,
     val screenShare: Boolean = false,
     val camera: Boolean = false,
+    val textOnly: Boolean = false,
+    val takenOver: Boolean = false,
     val muted: Boolean = false,
     /** 0..1 loudness of whoever is currently audible (mic while listening, speaker while speaking). */
     val level: Float = 0f,
@@ -23,8 +25,12 @@ data class AgentState(
     val error: String? = null,
     val confirmation: PendingConfirmation? = null,
     /** The app being operated right now. */
-    val workingIn: String? = null
+    val workingIn: String? = null,
+    /** A5: the same short "now" line Max sees, for the orb chip. */
+    val activity: String? = null
 ) {
+    val ready: Boolean get() = phase == AgentPhase.Listening || phase == AgentPhase.Thinking || phase == AgentPhase.Speaking
+    val yieldOnTouch: Boolean get() = ready && !takenOver && !awaitingConfirmation && !camera && (acting || workingIn != null)
     val active: Boolean get() = phase != AgentPhase.Idle && phase != AgentPhase.Error
 }
 

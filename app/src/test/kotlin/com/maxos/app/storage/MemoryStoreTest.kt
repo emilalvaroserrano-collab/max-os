@@ -11,6 +11,16 @@ class MemoryStoreTest {
     private fun store() = MemoryStore(disk::get, disk::set)
 
     @Test
+    fun instructionsAreSeparateFromNotesAndCanBeRemoved() {
+        assertTrue(store().saveInstructions("Use Taglish"))
+        assertTrue(store().facts.isEmpty())
+        assertFalse(store().saveInstructions("my password is abcdef"))
+        assertEquals("Use Taglish", store().instructions)
+        assertTrue(store().saveInstructions(""))
+        assertEquals("", store().instructions)
+    }
+
+    @Test
     fun factsSurviveARestartAndCanBeForgotten() {
         store().remember("The user's name is Ana.")
         store().remember("the user's name is ana.")

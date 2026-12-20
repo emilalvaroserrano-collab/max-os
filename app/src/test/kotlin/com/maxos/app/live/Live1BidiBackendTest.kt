@@ -74,6 +74,33 @@ class Live1BidiBackendTest {
         assertFalse(req.url.toString().contains("test-key"))
     }
 
+    @Test fun rejectedSavedHandleRetriesWithLocalContext() = test {
+        server.enqueue(
+            MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    received.trySend(text)
+                    webSocket.close(1008, "expired handle")
+                }
+            }).build()
+        )
+        accept()
+        backend = Live1BidiBackend(
+            client,
+            "test-key",
+            LiveConfig(systemInstruction = "x", functionDeclarations = ToolDeclarations.array, resumeHandle = "old-handle"),
+            scope,
+            url = server.url("/live").toString(),
+            fallbackContext = { "local context" }
+        )
+        backend.connect()
+        val first = received.receive()
+        val second = received.receive()
+        assertTrue(first.contains("old-handle"))
+        assertFalse(first.contains("local context"))
+        assertFalse(second.contains("old-handle"))
+        assertTrue(second.contains("local context"))
+    }
+
     @Test fun goAwayHandsOverWithoutInterrupting() = test {
         accept()
         accept()

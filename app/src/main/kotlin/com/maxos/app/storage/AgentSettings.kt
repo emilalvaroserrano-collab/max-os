@@ -32,6 +32,12 @@ class AgentSettings(context: Context) {
 
     val approvalRequired: Boolean get() = controlMode == ControlMode.APPROVAL
 
+    var actionDelayMs: Long
+        get() = prefs.getLong("action_delay_ms", 0L).coerceIn(0L, 1000L)
+        set(value) {
+            prefs.edit().putLong("action_delay_ms", value.coerceIn(0L, 1000L)).apply()
+        }
+
     var thinkingStyle: ThinkingStyle
         get() = ThinkingStyle.entries.firstOrNull { it.name == prefs.getString(KEY_THINKING, null) } ?: ThinkingStyle.QUICK
         set(value) {
@@ -80,6 +86,20 @@ class AgentSettings(context: Context) {
             prefs.edit().putFloat(KEY_GAIN, value).apply()
         }
 
+    /** The ghost finger and outlines while Max works (A3). On by default. */
+    var actionTrail: Boolean
+        get() = prefs.getBoolean(KEY_TRAIL, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_TRAIL, value).apply()
+        }
+
+    /** The user's own limit for the conversation store; 0 (off) unless they set one. */
+    var autoClearDays: Int
+        get() = prefs.getInt(KEY_AUTO_CLEAR, 0)
+        set(value) {
+            prefs.edit().putInt(KEY_AUTO_CLEAR, value).apply()
+        }
+
     private companion object {
         const val FILE = "agent_settings"
         const val KEY_THINKING = "thinking_style"
@@ -90,5 +110,7 @@ class AgentSettings(context: Context) {
         const val KEY_HIDDEN = "hidden_apps"
         const val KEY_GAIN = "voice_gain"
         const val KEY_MODE = "control_mode"
+        const val KEY_TRAIL = "action_trail"
+        const val KEY_AUTO_CLEAR = "auto_clear_days"
     }
 }

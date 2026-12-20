@@ -233,6 +233,7 @@ How you work:
 
 ## 7. Build order
 
+
 ### M0 — Setup (Mac)
 - [x] Android Studio (Apple silicon), SDK 35, phone with USB debugging.
 - [ ] Emulator for UI/accessibility work: Pixel 8, API 35, **Google APIs** system image, **arm64-v8a**. Audio, echo and barge-in are tested on the real phone only.
@@ -293,6 +294,26 @@ How you work:
   - Reminders: by time, or on arriving/leaving a saved place; `act` ones start a session by themselves if the wake word is on, otherwise from the notification. **Place reminders not tested outdoors.**
   - Live camera and screen (`watch`).
 - [ ] Replace deprecated `EncryptedSharedPreferences`.
+
+### M7 — 0.7.0: fast, capable, visible (change request A–F)
+
+Part A (speed and visibility)
+- [x] A1 `do_steps` (up to 8 guarded steps under one actuation lock, stops on fail/hold with `remaining`, stale ids re-resolved by label, per-step results and one `screen_after`).
+- [x] A2 speed samples in `SpeedLog` (p50/p90 per tool, MaxDiag line per action, Speed card in Diagnostics). Real-phone targets still to be measured.
+- [x] A3 action trail overlay (ghost finger, outline, press, ripple, stroke trail, caret; hidden for snapshots; action-trail setting; reduced motion = outline only) and the activity chip beside the orb.
+- [x] A4 barge-in cancels a running batch; a cancelled batch reports the focused field's current text (never a password).
+- [x] A5 `ActivityState`/`ActivityTracker` (app, screen, tasks, last 5 actions, Studio/Browser, pending confirmations), a `now` line on every tool result, `whats_happening`, rate-limited latest-wins silent context (fallback: attached to the next real update/tool result until a real-device capture proves `turnComplete:false` is silent), and the same line on the orb chip.
+- [x] A6 every actuating tool records the screen before/after; a no-change action reports failed with the reason, and `expect` (tap, open_app, batch steps) waits up to 2 s before claiming done.
+- [x] A7 `ConversationStore` (Keystore-backed encrypted preferences: last 40 turns, bounded summary queue and 5-line summary, activity, resumption handle; pending confirmations restored as expired; no time-based deletion unless the user sets Auto-clear; `forget_conversation`; greeting rule after 30 min or a new day) and the "Conversation so far" instruction block.
+- [ ] A2/A3/A5/A7 ✅ on the real phone (speed numbers, visible finger, restart mid-conversation, silent updates not speaking).
+
+### Mobile voice and text controls
+
+- [x] Typed turns over the live connection without microphone access, optional voice switching, and a private floating editor. Sessions started by typing do not restore or save a conversation file.
+- [x] Explicit takeover, best-effort outside touch interruption during work, cancellation of holds and tasks, and explicit resume after the user takes control.
+- [x] Visible, time-limited screen sharing, explicit approval for model-requested feeds, and a six-second non-actuating `annotate(target, hint)` overlay. Existing `draw_path` changes canvas content.
+- [x] Adjustable pre-action delay and encrypted custom instructions. Preferences cannot authorize actions.
+- [ ] Verify live-model timing, real speech interruptions, Bluetooth, power input and OEM overlay behavior on a physical device. Review the specialUse foreground service declaration before Play submission.
 
 ---
 

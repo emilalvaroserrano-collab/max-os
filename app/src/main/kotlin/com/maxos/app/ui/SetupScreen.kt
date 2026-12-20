@@ -72,12 +72,12 @@ fun SetupScreen(
             Button(onClick = { onSaveKey(key) }, enabled = key.isNotBlank()) { Text("Save key") }
         }
     }
-    Section("Permissions") {
+    Section("Optional voice controls") {
         if (hasMic && hasNotifications) {
             Text("All set", style = MaterialTheme.typography.bodyLarge)
         } else {
-            Text("Microphone: ${if (hasMic) "on" else "needed"}\nNotifications: ${if (hasNotifications) "on" else "needed"}", style = MaterialTheme.typography.bodyLarge)
-            Note("The microphone is used during a conversation, with a visible notification, and for \"Hey Max\" if you turn that on.")
+            Text("Microphone: ${if (hasMic) "on" else "off"}\nNotifications: ${if (hasNotifications) "on" else "off"}", style = MaterialTheme.typography.bodyLarge)
+            Note("Type with just a service key. The microphone is used during voice conversations, with a visible notification, and for \"Hey Max\" if you turn that on.")
             Button(onClick = onRequestPermissions) { Text("Allow") }
         }
     }

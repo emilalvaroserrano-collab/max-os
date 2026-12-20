@@ -62,9 +62,11 @@ private class FakeBackend : LiveBackend {
         sent += pcm
     }
     val texts = mutableListOf<String>()
+    val silent = mutableListOf<String>()
     val responses = mutableListOf<Pair<String, String>>()
-    override fun sendText(text: String) {
+    override fun sendText(text: String, turnComplete: Boolean) {
         texts += text
+        if (!turnComplete) silent += text
     }
     override fun sendImage(jpeg: ByteArray) = Unit
     override fun sendToolResponse(id: String, name: String, response: JsonObject) {
@@ -80,6 +82,9 @@ private class FakeTools : SessionTools {
     override suspend fun execute(call: ToolCall) = ToolResult.done("ok").also { log += "run ${call.name}" }
     override fun cancel(ids: List<String>) {
         log += "cancel $ids"
+    }
+    override fun cancelActing() {
+        log += "cancel acting"
     }
     override fun onUserSaid(text: String) {
         log += "said $text"
@@ -113,6 +118,87 @@ class SessionManagerTest {
                 endedCount++
             }
         )
+    }
+
+    @Test fun textStartsWithoutAudioAndCanSwitchToVoice() = runTest(UnconfinedTestDispatcher()) {
+        val m = manager()
+        m.start("  Open Settings  ")
+        assertTrue(state.value.textOnly)
+        assertFalse(audio.started)
+        assertEquals(listOf("Open Settings"), backend.texts)
+        backend.flow.emit(LiveEvent.AudioChunk(byteArrayOf(1)))
+        backend.flow.emit(LiveEvent.OutputTranscript("Here you go."))
+        backend.flow.emit(LiveEvent.TurnComplete)
+        audio.micFrames.emit(byteArrayOf(2))
+        assertTrue(backend.sent.isEmpty())
+        assertTrue(audio.played.isEmpty())
+        assertEquals(listOf("Here you go."), state.value.captions)
+        m.enableVoice()
+        assertFalse(state.value.textOnly)
+        assertTrue(audio.started)
+        audio.micFrames.emit(byteArrayOf(3))
+        assertEquals(1, backend.sent.size)
+        m.useText()
+        assertTrue(audio.stopped)
+        assertTrue(state.value.textOnly)
+        assertFalse(backend.closed)
+        audio.micFrames.emit(byteArrayOf(4))
+        assertEquals(1, backend.sent.size)
+        m.submit("Show me where")
+        assertEquals("Show me where", backend.texts.last())
+    }
+
+    @Test fun takeoverRejectsLateActionsAndKeepsAudioQuietUntilResumed() = runTest(UnconfinedTestDispatcher()) {
+        val m = manager()
+        m.start()
+        m.takeOver()
+        assertTrue(state.value.takenOver)
+        assertEquals(1, audio.flushes)
+        audio.micFrames.emit(byteArrayOf(1))
+        backend.flow.emit(LiveEvent.AudioChunk(byteArrayOf(2)))
+        val calls = LiveEvent.ToolCalls(listOf(ToolCall("late", "tap", JsonObject(emptyMap()))))
+        backend.flow.emit(calls)
+        assertEquals(listOf("late" to "cancelled"), backend.responses)
+        assertEquals(listOf("cancel acting"), tools.log)
+        assertTrue(backend.sent.isEmpty())
+        assertTrue(audio.played.isEmpty())
+        m.resume()
+        assertFalse(state.value.takenOver)
+        backend.flow.emit(calls)
+        assertEquals("run tap", tools.log.last())
+    }
+
+    @Test fun onlyActiveWorkYieldsToOutsideTouch() {
+        val working = AgentState(phase = AgentPhase.Listening, acting = true)
+        assertTrue(working.yieldOnTouch)
+        assertFalse(working.copy(awaitingConfirmation = true).yieldOnTouch)
+        assertFalse(working.copy(takenOver = true).yieldOnTouch)
+        assertFalse(working.copy(acting = false).yieldOnTouch)
+        assertTrue(working.copy(acting = false, workingIn = "Settings").yieldOnTouch)
+    }
+
+    @Test fun typingSteersWithoutForgingSpokenApproval() = runTest(UnconfinedTestDispatcher()) {
+        val m = manager()
+        m.start()
+        m.submit("  ")
+        assertTrue(backend.texts.isEmpty())
+        m.submit("yes")
+        assertEquals(listOf("cancel acting"), tools.log)
+        assertEquals("yes", state.value.userLine)
+        m.takeOver()
+        m.submit("Search for jazz instead")
+        assertFalse(state.value.takenOver)
+        assertEquals("Search for jazz instead", backend.texts.last())
+        m.stop()
+        m.submit("too late")
+        assertEquals(2, backend.texts.size)
+    }
+
+    @Test fun idleTextSessionClosesWithoutRequestingSpeech() = runTest(UnconfinedTestDispatcher()) {
+        manager().start("Hello")
+        advanceTimeBy(122_000)
+        assertTrue(backend.closed)
+        assertEquals(listOf("Hello"), backend.texts)
     }
 
     @Test fun connectsThenListens() = runTest(UnconfinedTestDispatcher()) {
@@ -221,5 +307,24 @@ class SessionManagerTest {
         backend.flow.emit(LiveEvent.Reconnected(resumed = false))
         assertEquals(AgentPhase.Listening, state.value.phase)
         assertTrue(backend.texts.single().startsWith("(Max OS update)") && backend.texts.single().contains("text Kim"))
+    }
+
+    @Test fun silentUpdatesAreQueuedUntilTheNextRealUpdate() = runTest(UnconfinedTestDispatcher()) {
+        val m = manager()
+        m.start()
+        m.pushSilentUpdate("first")
+        m.pushSilentUpdate("second")
+        // Fallback: no turnComplete:false turn until real-device proof says it's safe.
+        assertTrue(backend.silent.isEmpty())
+        m.pushUpdate("task done")
+        assertEquals("(Max OS update) task done\nContext: second", backend.texts.last())
+        assertTrue(backend.silent.isEmpty())
+    }
+
+    @Test fun bargeInCancelsWhatIsRunning() = runTest(UnconfinedTestDispatcher()) {
+        val m = manager()
+        m.start()
+        backend.flow.emit(LiveEvent.Interrupted)
+        assertEquals(listOf("cancel acting"), tools.log)
     }
 }

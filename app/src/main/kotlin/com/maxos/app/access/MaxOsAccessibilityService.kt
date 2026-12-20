@@ -7,7 +7,12 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.annotation.RequiresApi
+import com.maxos.app.agent.ToolResult
+import com.maxos.app.core.ActivityBridge
+import com.maxos.app.coworkers.Resolution
+import com.maxos.app.coworkers.ScreenFormatter
 import com.maxos.app.coworkers.SettleWatcher
+import com.maxos.app.overlay.ActionTrailOverlay
 import com.maxos.app.overlay.OrbOverlay
 import com.maxos.app.skills.Gesture
 import com.maxos.app.skills.TeachRecorder
@@ -23,17 +28,29 @@ class MaxOsAccessibilityService : AccessibilityService() {
     lateinit var snapshot: ScreenSnapshot
         private set
     private var overlay: OrbOverlay? = null
+    private var trail: ActionTrailOverlay? = null
 
     /** Name of the app on screen; null on the home screen. */
     @Volatile
     var currentApp: String? = null
         private set
 
+    @Volatile var currentActivity: Pair<String, String>? = null
+        private set
+
     override fun onServiceConnected() {
-        controller = AccessibilityPhoneController(this, settle, { overlay }, ::powerInput)
+        val layer = ActionTrailOverlay(this)
+        InstalledApps.get(this)
+        trail = layer
+        setActionTrail(AgentSettings(this).actionTrail)
+        controller = AccessibilityPhoneController(this, settle, { overlay }, ::powerInput, layer)
         snapshot = ScreenSnapshot(this, controller)
         overlay = OrbOverlay(this).also { it.show() }
         _instance.value = this
+    }
+
+    fun setActionTrail(enabled: Boolean) {
+        if (enabled) trail?.show() else trail?.hide()
     }
 
     /** Power input, if the user switched it on and Shizuku is running. */
@@ -46,6 +63,31 @@ class MaxOsAccessibilityService : AccessibilityService() {
     @RequiresApi(33)
     override fun onCreateInputMethod(): InputMethod = MaxInputMethod(this)
 
+    suspend fun annotate(target: String, hint: String): ToolResult {
+        val layer = trail ?: return ToolResult.failed("Turn on Action trail to see hints.")
+        val read = controller.readScreen(false)
+        if (read.secure) return ToolResult.blocked("Can't highlight a protected screen.")
+        snapshotRefusal(read.packageName, read.index.values, packageName)?.let { return ToolResult.blocked(it) }
+        val match = ScreenFormatter.resolve(target, read.index) as? Resolution.Found
+            ?: return ToolResult.failed("Read the screen again and use one visible element id.")
+        val n = match.node
+        val box = Box(n.left.toFloat(), n.top.toFloat(), n.right.toFloat(), n.bottom.toFloat())
+        return if (layer.highlight(box, hint)) ToolResult.done("Highlighted for six seconds. Nothing was pressed.") else ToolResult.failed("The hint layer isn't available.")
+    }
+
+    fun clearHint() {
+        trail?.clearHint()
+        trail?.clear()
+    }
+
+    fun setAppVisible(visible: Boolean) {
+        overlay?.setAppVisible(visible)
+    }
+
+    fun showChip(visible: Boolean) {
+        overlay?.showChip(visible)
+    }
+
     fun flashOrb() {
         overlay?.flash()
     }
@@ -54,7 +96,15 @@ class MaxOsAccessibilityService : AccessibilityService() {
         // Our own orb animates constantly; it must not look like screen activity.
         if (event == null || event.packageName == packageName) return
         if (event.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) settle.onEvent()
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) noteApp(event.packageName?.toString())
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) trail?.clearHint()
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            overlay?.onWindowChanged()
+            noteApp(event.packageName?.toString())
+            val pkg = event.packageName?.toString()
+            currentActivity = pkg?.let { it to event.className?.toString().orEmpty() }
+            if (SensitiveApps.isSensitive(pkg)) ActivityBridge.tracker?.privateScreen(true) else ActivityBridge.tracker?.location(pkg)
+        }
+        if (event.isPassword) ActivityBridge.tracker?.privateScreen(true)
         TeachRecorder.active?.let { record(it, event) }
     }
 
@@ -110,6 +160,8 @@ class MaxOsAccessibilityService : AccessibilityService() {
 
     private fun disconnect() {
         _instance.value = null
+        trail?.hide()
+        trail = null
         overlay?.hide()
         overlay = null
     }

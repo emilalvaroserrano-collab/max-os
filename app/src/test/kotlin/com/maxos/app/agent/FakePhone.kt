@@ -7,9 +7,11 @@ import com.maxos.app.coworkers.UiNode
 import kotlinx.coroutines.delay
 
 class FakePhone : PhoneController {
+    override var maps: com.maxos.app.storage.AppMapStore? = null
     val log = ArrayList<String>()
     var pkg = "com.example"
     var label: String? = null
+    var labelFor: (String) -> String? = { null }
     var password = false
     var secure = false
     var slowMs = 0L
@@ -21,7 +23,8 @@ class FakePhone : PhoneController {
     var active = 0
     var maxActive = 0
     var screen: () -> ScreenRead = {
-        ScreenFormatter.format(UiNode(packageName = pkg, right = 10, bottom = 10, children = List(4) { UiNode(text = "row $it", right = 5, bottom = 5) }))
+        // Changes with every action, like a real screen: A6 treats a tap with no change as a failure.
+        ScreenFormatter.format(UiNode(packageName = pkg, text = "screen ${log.size}", right = 10, bottom = 10, children = List(4) { UiNode(text = "row $it", right = 5, bottom = 5) }))
     }
 
     private suspend fun act(s: String): ActionOutcome {
@@ -37,7 +40,7 @@ class FakePhone : PhoneController {
     }
 
     override suspend fun readScreen(interactiveOnly: Boolean) = screen()
-    override suspend fun inspect(target: String?) = TargetInfo(label ?: target.orEmpty(), pkg, password, secure)
+    override suspend fun inspect(target: String?) = TargetInfo(labelFor(target.orEmpty()) ?: label ?: target.orEmpty(), pkg, password, secure)
     override suspend fun inspectField(target: String?, userWords: String, anyControl: Boolean): TargetInfo? {
         val f = fields[target]
         if (anyControl && f == null && fields.isNotEmpty()) return TargetInfo("", pkg, false, secure)
@@ -67,5 +70,6 @@ class FakePhone : PhoneController {
     override suspend fun draw(points: List<com.maxos.app.access.Pt>, durationMs: Long) = act("draw ${points.size}pts $durationMs")
     override suspend fun go(action: String) = act("go $action")
     override suspend fun openApp(name: String) = act("open $name")
+    override suspend fun openApp(name: String, screen: String?, query: String?) = act(listOfNotNull("open $name", screen, query).joinToString(" "))
     override suspend fun waitFor(text: String?, timeoutMs: Long) = screen()
 }

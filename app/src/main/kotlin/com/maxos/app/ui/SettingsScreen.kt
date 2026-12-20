@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -18,20 +19,24 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -41,10 +46,13 @@ import androidx.compose.ui.unit.dp
 import com.maxos.app.BuildConfig
 import com.maxos.app.R
 import com.maxos.app.audio.AudioEngine
+import com.maxos.app.storage.AppMapStore
 import com.maxos.app.storage.ControlMode
 import com.maxos.app.storage.ThinkingStyle
 import com.maxos.app.voice.Voice
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(
@@ -77,6 +85,15 @@ fun SettingsScreen(
     onPowerInputChange: (Boolean) -> Unit,
     diagLowThinkingOn: Boolean,
     onDiagLowThinkingChange: (Boolean) -> Unit,
+    actionTrailOn: Boolean = true,
+    onActionTrailChange: (Boolean) -> Unit = {},
+    actionDelay: Long = 0,
+    onActionDelay: (Long) -> Unit = {},
+    instructions: String = "",
+    onInstructions: (String) -> Boolean = { false },
+    autoClearDays: Int = 0,
+    onAutoClearDaysChange: (Int) -> Unit = {},
+    onClearConversation: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var confirmAutonomous by remember { mutableStateOf(false) }
@@ -133,6 +150,39 @@ fun SettingsScreen(
 
         Section("Thinking") { ThinkingPicker(thinkingStyle, onThinkingStyleChange) }
 
+        Section("Working together") {
+            var pace by remember { mutableStateOf(actionDelay) }
+            Text("Pause before actions")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0L to "Fast", 400L to "Steady", 900L to "Slow").forEach { (ms, label) ->
+                    FilterChip(selected = pace == ms, onClick = {
+                        pace = ms
+                        onActionDelay(ms)
+                    }, label = { Text(label) })
+                }
+            }
+            Note("Hold the floating orb to take over. Screen sharing sends changed images and text for up to five minutes. Connected sessions can use quota even during silence.")
+            var draft by remember { mutableStateOf(instructions) }
+            var saved by remember { mutableStateOf(instructions) }
+            var refused by remember { mutableStateOf(false) }
+            OutlinedTextField(
+                value = draft,
+                onValueChange = {
+                    draft = it.take(500)
+                    refused = false
+                },
+                label = { Text("Custom instructions") },
+                placeholder = { Text("Use Taglish and explain each step.") },
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 4
+            )
+            Note(if (refused) "Remove private codes and secrets first." else "Encrypted on this phone and sent when a new session starts unlocked. Clear the field and save to remove.")
+            OutlinedButton(onClick = {
+                refused = !onInstructions(draft)
+                if (!refused) saved = draft
+            }, enabled = draft != saved) { Text(if (draft == saved) "Saved" else "Save instructions") }
+        }
+
         Section("Max remembers") {
             LinkRow("Notes", if (noteCount == 0) "None yet" else "$noteCount", onOpenNotes)
         }
@@ -158,6 +208,8 @@ fun SettingsScreen(
 
         Section("Phone control") {
             Text(if (phoneControlOn) "On" else "Off", style = MaterialTheme.typography.titleMedium, color = if (phoneControlOn) MaxColors.ember else MaxColors.text)
+            SwitchRow("Show what I'm doing", actionTrailOn, onActionTrailChange)
+            Note("A soft fingertip and outline show where Max is about to touch, before it happens. Turn it off for a quieter screen; reduced motion shows outlines only.")
             SwitchRow("Power input", powerInputOn, onPowerInputChange)
             Note(
                 "For apps that ignore accessibility actions, Max can tap, swipe and type through a helper " +
@@ -187,6 +239,18 @@ fun SettingsScreen(
             }
         }
 
+        Section("Privacy") {
+            Text("Auto-clear conversation", style = MaterialTheme.typography.bodyLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to "Off", 1 to "1 day", 7 to "7 days", 30 to "30 days").forEach { (days, label) ->
+                    FilterChip(selected = autoClearDays == days, onClick = { onAutoClearDaysChange(days) }, label = { Text(label) })
+                }
+            }
+            Note("The current conversation is kept on this phone, encrypted, so Max can continue where you left off after a restart. It stays until you clear it; a time limit is optional and off by default.")
+            LinkRow("Clear conversation", "Forget history and end the saved voice session", onClearConversation)
+            AppMapsRow()
+        }
+
         Section("Permissions") {
             PermissionRow("Microphone", hasMic, "Used during a conversation, and for \"Hey Max\" if that's on.", onRequestPermissions)
             PermissionRow("Notifications", hasNotifications, "Shows when a conversation is running, with a Stop button.", onRequestPermissions)
@@ -213,6 +277,46 @@ fun SettingsScreen(
 
         Section("About") { LinkRow("About Max OS", "", onOpenAbout) }
     }
+}
+
+@Composable
+private fun AppMapsRow() {
+    var shown by remember { mutableStateOf(false) }
+    LinkRow("Learned app maps", "Review or forget navigation paths") { shown = true }
+    if (!shown) return
+    val app = LocalContext.current.applicationContext
+    var entries by remember { mutableStateOf<List<Pair<String, Int>>?>(null) }
+    var forget by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(forget) {
+        val remove = forget
+        entries = withContext(Dispatchers.IO) {
+            val store = AppMapStore.open(app)
+            if (remove == "*") {
+                store.forgetAll()
+            } else if (remove != null) {
+                store.forget(remove)
+            }
+            store.known().map { it.packageName to store.size(it) }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = { shown = false },
+        title = { Text("Learned app maps") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Note("Max learns paths between common controls on this phone. Private screens and typed values are excluded. Forgotten paths may be learned again.")
+                if (entries?.isEmpty() == true) Text("No saved paths.")
+                entries.orEmpty().forEach { (pkg, size) ->
+                    Text(pkg, modifier = Modifier.padding(top = 12.dp))
+                    TextButton(onClick = { forget = pkg }) { Text("Forget · $size bytes") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { shown = false }) { Text("Done") } },
+        dismissButton = {
+            TextButton(onClick = { forget = "*" }, enabled = !entries.isNullOrEmpty()) { Text("Forget all") }
+        }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

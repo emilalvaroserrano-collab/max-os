@@ -47,6 +47,7 @@ import com.maxos.app.skills.CameraFeed
 import com.maxos.app.skills.openActivity
 import com.maxos.app.storage.AgentSettings
 import com.maxos.app.storage.ControlMode
+import com.maxos.app.storage.ConversationStore
 import com.maxos.app.storage.MemoryStore
 import com.maxos.app.storage.SecureApiKeyStore
 import com.maxos.app.storage.UsageStore
@@ -72,6 +73,34 @@ class MaxOsForegroundService : LifecycleService() {
         super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
             ACTION_STOP -> endSession()
+
+            ACTION_MESSAGE -> {
+                val text = intent.getStringExtra(EXTRA_TEXT).orEmpty().trim()
+                if (text.isNotEmpty()) {
+                    val active = session
+                    if (active == null) startSession(firstMessage = text) else active.submit(text)
+                }
+            }
+
+            ACTION_VOICE -> enableVoice()
+
+            ACTION_TEXT_ONLY -> {
+                val s = session
+                if (s != null && AgentStateHolder.state.value.ready && speaker != null) {
+                    s.useText()
+                    leaveCallAudioMode()
+                    if (!goForeground(textNotification(), textOnly = true)) s.stop()
+                }
+            }
+
+            ACTION_TAKE_OVER -> {
+                session?.takeOver()
+                tools?.showFeed("off")
+            }
+
+            ACTION_RESUME -> session?.resume()
+
+            ACTION_FEED -> tools?.showFeed(intent.getStringExtra(EXTRA_TEXT).orEmpty())
 
             ACTION_WAKE -> wakeSettingChanged()
 
@@ -103,25 +132,44 @@ class MaxOsForegroundService : LifecycleService() {
         if (s != null) s.pushUpdate(news) else startSession(news)
     }
 
-    private fun startSession(opening: String? = null) {
+    private fun enableVoice() {
+        val state = AgentStateHolder.state.value
+        if (!state.textOnly || !state.ready || state.takenOver) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        if (!goForeground(buildNotification(VoiceStore(this).selectedNow()))) {
+            session?.stop()
+            return
+        }
+        enterCallAudioMode()
+        session?.enableVoice()
+    }
+
+    private fun startSession(opening: String? = null, firstMessage: String? = null) {
         if (session != null) return
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        val textOnly = firstMessage != null
+        if (!textOnly && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             fail("Microphone permission is required")
             return
         }
         val voice = VoiceStore(this).selectedNow()
-        if (!goForeground(buildNotification(voice))) return
+        if (textOnly) stopWake()
+        val notice = if (textOnly) textNotification() else buildNotification(voice)
+        if (!goForeground(notice, textOnly)) return
         val key = SecureApiKeyStore(this).get() ?: return fail("No service key saved")
         VoiceStore.inSession.value = voice
-        enterCallAudioMode()
+        if (!textOnly) enterCallAudioMode()
         // Memories are personal: leave them out while the phone is locked, when anyone could be asking.
-        val memory = MemoryStore.open(this).takeUnless { getSystemService(KeyguardManager::class.java).isDeviceLocked }
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        val memory = if (keyguard.isDeviceLocked) null else MemoryStore.open(this)
         memory?.beginSession()
 
         val client = OkHttpClient.Builder()
             .pingInterval(20, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .build()
+        val now = System.currentTimeMillis()
+        val conversation = if (memory == null || textOnly) null else ConversationStore.open(this).also { it.applyAutoClear(settings.autoClearDays, now) }
+        val resumeHandle = conversation?.handleValid(now)
         val live = Live1BidiBackend(
             client,
             key,
@@ -129,30 +177,45 @@ class MaxOsForegroundService : LifecycleService() {
                 voices = voice.providerVoiceIds,
                 // The debug switch for LOW thinking; the live voice stays at minimal by design.
                 thinkingLevel = if (settings.diagLowThinking) "LOW" else "MINIMAL",
-                systemInstruction = systemInstruction(voice, settings.controlMode == ControlMode.AUTONOMOUS, memory?.notes(), routineStore(this).all.map { it.name }),
-                functionDeclarations = ToolDeclarations.array
+                systemInstruction = systemInstruction(
+                    voice,
+                    settings.controlMode == ControlMode.AUTONOMOUS,
+                    memory?.notes(),
+                    if (memory == null) emptyList() else routineStore(this).all.map { it.name },
+                    preferences = memory?.instructions
+                ),
+                functionDeclarations = ToolDeclarations.array,
+                resumeHandle = resumeHandle
             ),
-            lifecycleScope
+            lifecycleScope,
+            fallbackContext = { if (keyguard.isDeviceLocked) null else conversation?.resumeBlock() }
         )
         val usage = UsageStore(this)
         lateinit var mgr: SessionManager
+        var manager: SessionManager? = null
         val agent = AgentTools(
             guard = SafetyGuard.fromJson(resources.openRawResource(R.raw.safety_rules).bufferedReader().use { it.readText() }),
             brain = GeminiTextBrain(client, key, style = { settings.thinkingStyle }),
             clock = SystemClock::elapsedRealtime,
             scope = lifecycleScope,
             state = AgentStateHolder.mutable,
-            pushUpdate = { mgr.pushUpdate(it) },
+            pushUpdate = { manager?.pushUpdate(it) },
+            pushSilentUpdate = { manager?.pushSilentUpdate(it) },
             sendImage = live::sendImage,
             saveUsage = usage::add,
             endSession = { mgr.endAfterGoodbye() },
             approvalRequired = { settings.approvalRequired },
             memory = memory,
+            conversation = conversation,
+            actionDelay = { settings.actionDelayMs },
             skills = phoneSkills(this),
             openCamera = { openActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)) },
             locked = { getSystemService(KeyguardManager::class.java).isDeviceLocked }
         )
-        CameraFeed.sink = live::sendImage
+        CameraFeed.sink = { frame ->
+            val current = AgentStateHolder.state.value
+            if (current.camera && !current.takenOver && !keyguard.isDeviceLocked) live.sendImage(frame)
+        }
         mgr = SessionManager(
             backend = live,
             audio = AudioEngine(gain = { settings.voiceGain }),
@@ -166,9 +229,11 @@ class MaxOsForegroundService : LifecycleService() {
             onEnded = {
                 CameraFeed.sink = null
                 VoiceStore.inSession.value = null
+                conversation?.onClear = null
+                conversation?.saveHandle(if (keyguard.isDeviceLocked) null else live.resumptionHandle)
                 agent.shutdown()
                 unregisterNetwork()
-                leaveCallAudioMode()
+                if (speaker != null) leaveCallAudioMode()
                 session = null
                 tools = null
                 stopWake()
@@ -176,22 +241,30 @@ class MaxOsForegroundService : LifecycleService() {
             }
         )
         session = mgr
+        // Close the live socket too: it still knows the forgotten conversation.
+        conversation?.onClear = { mgr.stop() }
+        manager = mgr
         tools = agent
         registerNetwork(live)
-        mgr.start()
+        mgr.start(firstMessage)
     }
 
-    private fun goForeground(n: Notification): Boolean {
-        val type = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+    private fun goForeground(n: Notification, textOnly: Boolean = false): Boolean {
+        val type = when {
+            textOnly && Build.VERSION.SDK_INT >= 34 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            textOnly -> 0
+            Build.VERSION.SDK_INT >= 30 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            else -> 0
+        }
         return try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, n, type)
             alive = true
             true
         } catch (e: SecurityException) {
-            fail(MIC_BLOCKED)
+            fail(if (textOnly) "Open Max OS to start a text session." else MIC_BLOCKED)
             false
         } catch (e: IllegalStateException) {
-            fail(MIC_BLOCKED)
+            fail(if (textOnly) "Open Max OS to start a text session." else MIC_BLOCKED)
             false
         }
     }
@@ -307,6 +380,8 @@ class MaxOsForegroundService : LifecycleService() {
         am.mode = previousAudioMode
     }
 
+    private fun textNotification() = notification("Max is active", "Text session · Microphone off", "Stop", stopIntent(this))
+
     private fun buildNotification(voice: Voice) = notification(
         "${voice.displayName} is listening",
         "Tap to open. The microphone is in use.",
@@ -368,6 +443,12 @@ class MaxOsForegroundService : LifecycleService() {
         const val ACTION_ANSWER = "com.maxos.app.ANSWER"
         const val ACTION_DUE = "com.maxos.app.DUE"
         const val ACTION_CONTROL_MODE = "com.maxos.app.CONTROL_MODE"
+        private const val ACTION_MESSAGE = "com.maxos.app.MESSAGE"
+        private const val ACTION_TEXT_ONLY = "com.maxos.app.TEXT_ONLY"
+        private const val ACTION_VOICE = "com.maxos.app.VOICE"
+        private const val ACTION_TAKE_OVER = "com.maxos.app.TAKE_OVER"
+        private const val ACTION_RESUME = "com.maxos.app.RESUME"
+        private const val ACTION_FEED = "com.maxos.app.FEED"
         private const val EXTRA_TEXT = "text"
         private const val EXTRA_ACT = "act"
         private const val EXTRA_ID = "id"
@@ -395,6 +476,18 @@ class MaxOsForegroundService : LifecycleService() {
                 ctx.startService(intent(ctx, ACTION_WAKE))
             }
         }
+
+        fun message(ctx: Context, text: String) {
+            if (text.isBlank()) return
+            val request = intent(ctx, ACTION_MESSAGE).putExtra(EXTRA_TEXT, text.take(SessionManager.MAX_MESSAGE))
+            if (alive) ctx.startService(request) else ContextCompat.startForegroundService(ctx, request)
+        }
+
+        fun textOnly(ctx: Context) = ctx.startService(intent(ctx, ACTION_TEXT_ONLY))
+        fun voice(ctx: Context) = ctx.startService(intent(ctx, ACTION_VOICE))
+        fun takeOver(ctx: Context) = ctx.startService(intent(ctx, ACTION_TAKE_OVER))
+        fun resume(ctx: Context) = ctx.startService(intent(ctx, ACTION_RESUME))
+        fun feed(ctx: Context, source: String) = ctx.startService(intent(ctx, ACTION_FEED).putExtra(EXTRA_TEXT, source))
 
         fun stop(ctx: Context) = ctx.startService(stopIntent(ctx))
         fun answer(ctx: Context, id: String, approved: Boolean) = ctx.startService(intent(ctx, ACTION_ANSWER).putExtra(EXTRA_ID, id).putExtra(EXTRA_APPROVED, approved))

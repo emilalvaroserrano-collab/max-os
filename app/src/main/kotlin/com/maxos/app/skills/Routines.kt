@@ -14,7 +14,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.putJsonArray
 
 @Serializable
-data class Routine(val name: String, val steps: List<String>)
+data class Routine(val name: String, val steps: List<String>, val apps: Map<String, String> = emptyMap())
 
 class RoutineStore(private val load: (String) -> String?, private val save: (String, String?) -> Unit) {
     val all: List<Routine> get() = load(KEY)?.let { runCatching { Json.decodeFromString<List<Routine>>(it) }.getOrNull() }.orEmpty()
@@ -86,7 +86,11 @@ class TeachRecorder {
 }
 
 /** Named lists of steps, told or shown once and run by name. */
-class RoutineSkill(private val store: RoutineStore, private val canWatch: () -> Boolean) : Skill {
+class RoutineSkill(
+    private val store: RoutineStore,
+    private val catalog: suspend () -> AppCatalog? = { null },
+    private val canWatch: () -> Boolean
+) : Skill {
     override val tools = setOf("routine")
 
     override suspend fun prepare(tool: String, args: JsonObject, userSaid: (String) -> Boolean): Step {
@@ -107,6 +111,13 @@ class RoutineSkill(private val store: RoutineStore, private val canWatch: () -> 
 
             "run" -> {
                 val r = store.find(name) ?: return unknown(name)
+                val installed = catalog()
+                if (installed != null) {
+                    val missing = r.apps.entries.firstOrNull { !installed.isInstalled(it.value) }
+                    if (missing != null) return failed("${missing.key} is missing. Ask the user to reinstall it or update this routine.")
+                    val absent = openNames(r.steps).firstOrNull { it !in r.apps && installed.find(it).isEmpty() }
+                    if (absent != null) return failed("$absent is missing. Check the app before running this routine.")
+                }
                 Step.Result(listed("Now do these steps in order with your tools, then tell the user how it went. Normal safety rules apply.", r.steps))
             }
 
@@ -120,10 +131,16 @@ class RoutineSkill(private val store: RoutineStore, private val canWatch: () -> 
         return Step.Result(ToolResult.done("Recording taps and typing. Ask the user to do the task and say when they're finished. Don't touch the phone meanwhile."))
     }
 
-    private fun save(name: String, steps: List<String>): Step {
+    private fun openNames(steps: List<String>) = steps.filter { it.startsWith("Open ", true) }.map { it.drop(5).trim().trimEnd('.') }
+
+    private suspend fun save(name: String, steps: List<String>): Step {
         if (steps.isEmpty()) return failed("There are no steps to save.")
         if (steps.any(MemoryStore::isSecret)) return Step.Result(ToolResult.blocked("Steps can't contain passwords, codes or card numbers. Use \"ask the user\" for that step."))
-        store.put(Routine(name, steps.take(30)))
+        val installed = catalog()
+        val packages = openNames(steps.take(30)).mapNotNull { label ->
+            installed?.find(label)?.singleOrNull()?.let { label to it.packageName }
+        }.toMap()
+        store.put(Routine(name, steps.take(30), packages))
         return Step.Result(listed("Saved as $name. Read the steps back briefly so the user can correct them.", steps.take(30)))
     }
 

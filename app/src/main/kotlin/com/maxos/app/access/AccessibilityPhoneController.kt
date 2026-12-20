@@ -3,6 +3,7 @@ package com.maxos.app.access
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
@@ -20,9 +21,15 @@ import com.maxos.app.coworkers.ScreenFormatter
 import com.maxos.app.coworkers.ScreenRead
 import com.maxos.app.coworkers.SettleWatcher
 import com.maxos.app.coworkers.UiNode
+import com.maxos.app.overlay.ActionTrail
+import com.maxos.app.overlay.NoTrail
 import com.maxos.app.overlay.OrbOverlay
+import com.maxos.app.overlay.TrailMath
+import com.maxos.app.storage.MemoryStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -31,15 +38,24 @@ class AccessibilityPhoneController(
     private val service: AccessibilityService,
     private val settle: SettleWatcher,
     orb: () -> OrbOverlay?,
-    private val powerInput: () -> PowerInput?
+    private val powerInput: () -> PowerInput?,
+    private val trail: ActionTrail = NoTrail
 ) : PhoneController {
     private val gestures = TouchGestures(service, orb, ::screenBox)
     private val typer = TextTyper(service, ::power)
+    private val installed by lazy { InstalledApps.get(service) }
+    override val maps get() = installed.maps
 
     @Volatile private var last: ScreenRead? = null
 
     /** Screen pixels per pixel of the last screenshot the model saw. */
     @Volatile var shotScale = 1f
+
+    /** The action trail is hidden while a screenshot or screen share frame is taken (A3). */
+    fun setTrailVisible(visible: Boolean) {
+        trail.setVisible(visible)
+        (service as? MaxOsAccessibilityService)?.showChip(visible)
+    }
 
     private fun tree(): UiNode? {
         val windows = service.windows.orEmpty().filter {
@@ -64,14 +80,29 @@ class AccessibilityPhoneController(
         service.resources.displayMetrics.let { Rect(0, 0, it.widthPixels, it.heightPixels) }
     }
 
-    override suspend fun readScreen(interactiveOnly: Boolean): ScreenRead = withContext(Dispatchers.Default) {
+    override suspend fun readScreen(interactiveOnly: Boolean) = snapshot(interactiveOnly).also { last = it }
+    override suspend fun peekScreen() = snapshot(false)
+
+    private suspend fun snapshot(interactiveOnly: Boolean): ScreenRead = withContext(Dispatchers.Default) {
         val root = tree()
         val read = when {
             root == null -> ScreenRead.SECURE
+
+            root.packageName == service.packageName -> {
+                val text = "APP " + service.packageName + "\nMax OS is open. Open the requested app first."
+                ScreenRead(text, emptyMap(), text.hashCode(), false, root.packageName)
+            }
+
             SensitiveApps.isSensitive(root.packageName) -> ScreenRead.SECURE.copy(packageName = root.packageName)
+
             else -> ScreenFormatter.format(root, interactiveOnly = interactiveOnly)
         }
-        read.also { last = it }
+        val pkg = read.packageName ?: return@withContext read
+        if (read.secure || interactiveOnly || pkg == service.packageName) return@withContext read
+        val version = installed.version(pkg) ?: return@withContext read
+        val activity = (service as? MaxOsAccessibilityService)?.currentActivity?.takeIf { it.first == pkg }?.second.orEmpty()
+        val hash = maps.recordScreen(pkg, version, read, activity) ?: return@withContext read
+        read.copy(mapId = hash, navigationHint = maps.hint(pkg, hash))
     }
 
     /** Ids come from the last read; visible text is looked up on the current screen. */
@@ -183,8 +214,8 @@ class AccessibilityPhoneController(
     }
 
     private suspend fun after(summary: String): ActionOutcome {
-        delay(100) // let the first event arrive
-        settle.awaitSettled()
+        delay(80) // let the first event arrive
+        settle.awaitSettled(quietMs = 100, maxMs = 1500)
         return ActionOutcome(true, summary, screenAfter = readScreen(false).text)
     }
 
@@ -198,7 +229,11 @@ class AccessibilityPhoneController(
         if (r !is Resolution.Found) return notFound(target, r)
         val node = r.node.handle as? AccessibilityNodeInfo ?: return notFound(target, Resolution.NotFound)
         val name = r.node.label.ifEmpty { r.id }
-        return if (click(node, long)) after("Tapped \"$name\".") else ActionOutcome(false, "The tap on \"$name\" didn't go through.")
+        val at = center(node)
+        trail.reach(at, boxOf(node))
+        val ok = click(node, long)
+        if (ok) trail.press(at, if (long) LONG_MS else 0)
+        return if (ok) after("Tapped \"$name\".") else ActionOutcome(false, "The tap on \"$name\" didn't go through.")
     }
 
     private suspend fun click(node: AccessibilityNodeInfo, long: Boolean = false): Boolean {
@@ -223,21 +258,36 @@ class AccessibilityPhoneController(
 
     private fun center(n: AccessibilityNodeInfo) = Rect().also(n::getBoundsInScreen).let { Pt(it.exactCenterX(), it.exactCenterY()) }
 
+    private fun boxOf(n: AccessibilityNodeInfo) = Rect().also(n::getBoundsInScreen).let { Box(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()) }
+
     private fun point(target: String): Pair<Int, Int>? = POINT.matchEntire(target)?.destructured?.let { (x, y) -> x.toInt() to y.toInt() }
 
+    /** A place to touch: its screen point, and the box to outline. */
+    private class Spot(val at: Pt, val box: Box?)
+
     /** Screen position of an id, visible text or "x,y" in last-screenshot pixels. */
-    private suspend fun spot(target: String): Pair<Pt?, ActionOutcome?> {
-        point(target)?.let { (x, y) -> return Pt(x * shotScale, y * shotScale) to null }
+    private suspend fun spot(target: String): Pair<Spot?, ActionOutcome?> {
+        point(target)?.let { (x, y) ->
+            val at = Pt(x * shotScale, y * shotScale)
+            return Spot(at, Box(at.x - 24f, at.y - 24f, at.x + 24f, at.y + 24f)) to null
+        }
         val r = find(target)
         if (r !is Resolution.Found) return null to notFound(target, r)
         val node = r.node.handle as? AccessibilityNodeInfo
-        return (node?.let(::center) ?: Pt(r.node.centerX.toFloat(), r.node.centerY.toFloat())) to null
+        val at = node?.let(::center) ?: Pt(r.node.centerX.toFloat(), r.node.centerY.toFloat())
+        val box = node?.let(::boxOf) ?: Box(r.node.left.toFloat(), r.node.top.toFloat(), r.node.right.toFloat(), r.node.bottom.toFloat())
+        return Spot(at, box) to null
     }
 
-    override suspend fun tapXy(x: Int, y: Int): ActionOutcome = if (press(Pt(x * shotScale, y * shotScale), TAP_MS)) {
-        after("Tapped the spot.")
-    } else {
-        ActionOutcome(false, "The tap didn't go through.")
+    override suspend fun tapXy(x: Int, y: Int): ActionOutcome {
+        val at = Pt(x * shotScale, y * shotScale)
+        trail.reach(at, Box(at.x - 24f, at.y - 24f, at.x + 24f, at.y + 24f))
+        return if (press(at, TAP_MS)) {
+            trail.press(at)
+            after("Tapped the spot.")
+        } else {
+            ActionOutcome(false, "The tap didn't go through.")
+        }
     }
 
     override suspend fun doubleTap(target: String): ActionOutcome = touch(target, "Double-tapped.") { gestures.doubleTap(it) }
@@ -245,28 +295,35 @@ class AccessibilityPhoneController(
     override suspend fun longPress(target: String, ms: Long): ActionOutcome = touch(target, "Long-pressed.") { gestures.press(it, ms) }
 
     private suspend fun touch(target: String, done: String, act: suspend (Pt) -> Boolean): ActionOutcome {
-        val (at, problem) = spot(target)
-        if (at == null) return problem ?: notFound(target, Resolution.NotFound)
-        val ok = act(at)
+        val (spot, problem) = spot(target)
+        if (spot == null) return problem ?: notFound(target, Resolution.NotFound)
+        trail.reach(spot.at, spot.box)
+        val ok = act(spot.at)
         DiagLog.log { "touch: GESTURE=$ok" }
-        return if (ok) after(done) else ActionOutcome(false, "Android cancelled the touch. Try again.")
+        if (!ok) return ActionOutcome(false, "Android cancelled the touch. Try again.")
+        trail.press(spot.at)
+        return after(done)
     }
 
-    override suspend fun swipe(from: String, to: String, ms: Long) = stroke(from, to, "Swiped.") { a, b ->
+    override suspend fun swipe(from: String, to: String, ms: Long) = stroke(from, to, ms, "Swiped.") { a, b ->
         gestures.move(listOf(a to b), ms) || power()?.swipe(a, b, ms) == true
     }
 
-    override suspend fun drag(from: String, to: String, holdMs: Long) = stroke(from, to, "Dragged.") { a, b ->
+    override suspend fun drag(from: String, to: String, holdMs: Long) = stroke(from, to, DRAG_MS + holdMs, "Dragged.") { a, b ->
         gestures.move(listOf(a to b), DRAG_MS, holdMs, REST_MS) || power()?.drag(a, b, DRAG_MS + holdMs) == true
     }
 
-    private suspend fun stroke(from: String, to: String, done: String, act: suspend (Pt, Pt) -> Boolean): ActionOutcome {
+    private suspend fun stroke(from: String, to: String, ms: Long, done: String, act: suspend (Pt, Pt) -> Boolean): ActionOutcome {
         val (a, problemA) = spot(from)
         if (a == null) return problemA ?: notFound(from, Resolution.NotFound)
         val (b, problemB) = spot(to)
         if (b == null) return problemB ?: notFound(to, Resolution.NotFound)
+        trail.reach(a.at, a.box)
         val before = layout(readScreen(false))
-        val ok = act(a, b)
+        val ok = coroutineScope {
+            launch { trail.stroke(TrailMath.curve(a.at, b.at), ms) }
+            act(a.at, b.at)
+        }
         DiagLog.log { "stroke: ok=$ok" }
         if (!ok) return ActionOutcome(false, "Android cancelled the gesture. Try again.")
         val o = after(done)
@@ -276,17 +333,24 @@ class AccessibilityPhoneController(
     override suspend fun pinch(target: String?, direction: String): ActionOutcome {
         if (direction !in setOf("in", "out")) return ActionOutcome(false, "Unknown direction $direction. Use in or out.")
         val screen = screenBox()
-        val (at, problem) = if (target == null) Pt(screen.right / 2, screen.bottom / 2) to null else spot(target)
-        if (at == null) return problem ?: ActionOutcome(false, "Nothing to pinch.")
-        val ok = gestures.move(Strokes.pinch(direction, at, minOf(screen.right, screen.bottom)), PINCH_MS)
+        val (spot, problem) = if (target == null) Pair(Spot(Pt(screen.right / 2, screen.bottom / 2), null), null) else spot(target)
+        if (spot == null) return problem ?: ActionOutcome(false, "Nothing to pinch.")
+        trail.reach(spot.at, spot.box)
+        val ok = gestures.move(Strokes.pinch(direction, spot.at, minOf(screen.right, screen.bottom)), PINCH_MS)
         DiagLog.log { "pinch $direction: ok=$ok" }
+        if (ok) trail.press(spot.at)
         return if (ok) after("Zoomed $direction.") else ActionOutcome(false, "Android cancelled the gesture. Try again.")
     }
 
     override suspend fun draw(points: List<Pt>, durationMs: Long): ActionOutcome {
         if (points.size !in 2..MAX_POINTS) return ActionOutcome(false, "A drawing needs between 2 and $MAX_POINTS points.")
         val screenPts = points.map { Pt(it.x * shotScale, it.y * shotScale) }
-        val ok = gestures.path(screenPts, durationMs.coerceIn(50, DRAW_MAX_MS))
+        val ms = durationMs.coerceIn(50, DRAW_MAX_MS)
+        trail.reach(screenPts.first(), null)
+        val ok = coroutineScope {
+            launch { trail.stroke(screenPts, ms) }
+            gestures.path(screenPts, ms)
+        }
         DiagLog.log { "draw pts=${points.size}: ok=$ok" }
         return if (ok) after("Drew the stroke.") else ActionOutcome(false, "Android cancelled the stroke. Try again.")
     }
@@ -295,6 +359,9 @@ class AccessibilityPhoneController(
         val (field, found) = textField(r.target, r.userWords)
         if (field == null) return noField(r.target, found)
         if (field.secret && !r.secretOk) return ActionOutcome(false, "That field is for a password, code or card, so the user has to agree first.")
+        val at = field.node?.let { runCatching { center(it) }.getOrNull() }
+        if (at != null) trail.reach(at, field.node?.let { runCatching { boxOf(it) }.getOrNull() })
+        trail.typing(at, "Typing")
         val node = field.node?.let { typer.focus(it) }
         if (node?.isPassword == true && !r.secretOk) return ActionOutcome(false, "That opened a password field, so nothing was typed.")
         if (!typer.type(node, r.text, r.clearFirst)) {
@@ -419,7 +486,13 @@ class AccessibilityPhoneController(
         }
         val box = node?.let { Box(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()) } ?: screenBox()
         val line = Strokes.scroll(direction, box, screenBox(), service.resources.displayMetrics.density, share)
-        val swiped = line != null && gestures.move(listOf(line), SWIPE_MS, restMs = 40) && moved()
+        var swiped = false
+        if (line != null) {
+            swiped = coroutineScope {
+                launch { trail.stroke(listOf(line.first, line.second), SWIPE_MS) }
+                gestures.move(listOf(line), SWIPE_MS, restMs = 40)
+            } && moved()
+        }
         val shell = !swiped && line != null && power()?.swipe(line.first, line.second, SWIPE_MS) == true && moved()
         DiagLog.log { "scroll $direction:$path SWIPE=$swiped POWER=$shell" }
         return swiped || shell
@@ -489,6 +562,7 @@ class AccessibilityPhoneController(
     }
 
     override suspend fun go(action: String): ActionOutcome {
+        if (action in LauncherGesture.actions) return moveLauncher(action)
         val id = when (action) {
             "back" -> AccessibilityService.GLOBAL_ACTION_BACK
             "home" -> AccessibilityService.GLOBAL_ACTION_HOME
@@ -500,21 +574,62 @@ class AccessibilityPhoneController(
         return if (service.performGlobalAction(id)) after("Done: $action.") else ActionOutcome(false, "The phone refused $action.")
     }
 
-    override suspend fun openApp(name: String): ActionOutcome {
-        val pm = service.packageManager
-        val apps = withContext(Dispatchers.IO) {
-            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-                .map { LaunchableApp(it.loadLabel(pm).toString(), it.activityInfo.packageName) }
+    private suspend fun moveLauncher(action: String): ActionOutcome {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val pkg = service.packageManager.resolveActivity(home, 0)?.activityInfo?.packageName
+            ?: return ActionOutcome(false, "No default launcher. Use list_apps and open_app.")
+        if (peekScreen().packageName != pkg) {
+            if (!service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)) return ActionOutcome(false, "Couldn't reach Home.")
+            withTimeoutOrNull(2000) { while (peekScreen().packageName != pkg) delay(80) }
+            settle.awaitSettled(quietMs = 150, maxMs = 800)
         }
-        val hits = AppMatcher.match(name, apps)
+        val before = peekScreen()
+        if (before.secure || before.packageName != pkg) return ActionOutcome(false, "Home isn't visible. Use list_apps and open_app.")
+        val bounds = bounds()
+        val (from, to) = LauncherGesture.points(action, bounds.width(), bounds.height())
+        trail.reach(from, null)
+        val current = peekScreen()
+        if (current.secure || current.packageName != pkg) return ActionOutcome(false, "Home changed. No gesture made.")
+        val moved = coroutineScope {
+            launch { trail.stroke(listOf(from, to), 350) }
+            gestures.move(listOf(from to to), 350)
+        }
+        if (!moved) return ActionOutcome(false, "The launcher refused the gesture. Use list_apps and open_app.")
+        val result = after("Moved on the launcher.")
+        if (last?.hash == before.hash || last?.packageName != pkg) {
+            return ActionOutcome(false, "Couldn't verify that launcher view. Use list_apps and open_app.")
+        }
+        return result
+    }
+
+    override suspend fun openApp(name: String) = openApp(name, null, null)
+
+    override suspend fun openApp(name: String, screen: String?, query: String?): ActionOutcome {
+        val pm = service.packageManager
+        val apps = installed.live()
+        val hits = apps.find(name)
         if (hits.isEmpty()) return ActionOutcome(false, "No app called $name is installed.")
         if (hits.size > 1) return ActionOutcome(false, "Several apps match $name. Ask which one.", hits.take(5).map { it.label })
-        val intent = pm.getLaunchIntentForPackage(hits[0].packageName) ?: return ActionOutcome(false, "Couldn't open ${hits[0].label}.")
-        service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val app = hits.single()
+        val intent = pm.getLaunchIntentForPackage(app.packageName) ?: return ActionOutcome(false, "Couldn't open ${app.label}.")
+        if (query != null && (MemoryStore.isSecret(query) || query.length > 300)) return ActionOutcome(false, "Use a short, non-private search.")
+        val link = apps.deepLink(app.packageName, screen, query)
+        val linked = link != null && runCatching {
+            val view = Intent(Intent.ACTION_VIEW, Uri.parse(link.expand(query))).setPackage(app.packageName)
+                .addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            service.startActivity(view)
+        }.isSuccess
+        if (!linked) service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         withTimeoutOrNull(4_000) {
             while (withContext(Dispatchers.Default) { tree()?.packageName } != hits[0].packageName) delay(100)
         } ?: return notInFront(hits[0].label)
-        return after("Opened ${hits[0].label}.")
+        return after(
+            when {
+                linked -> "Opened ${app.label}. Check the requested screen."
+                screen != null || query != null -> "Opened ${app.label} normally. No matching link worked; navigate from this screen."
+                else -> "Opened ${app.label}."
+            }
+        )
     }
 
     private suspend fun notInFront(app: String): ActionOutcome {
@@ -533,6 +648,8 @@ class AccessibilityPhoneController(
         }
         return readScreen(false)
     }
+
+    override suspend fun settle(maxMs: Long) = settle.awaitSettled(quietMs = 80, maxMs = maxMs)
 
     private companion object {
         val ID = Regex("n\\d+", RegexOption.IGNORE_CASE)

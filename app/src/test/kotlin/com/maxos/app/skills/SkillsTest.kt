@@ -244,7 +244,12 @@ class SkillsTest {
         val told = ArrayList<String>()
         val state = MutableStateFlow(AgentState())
         val w = WatchSkill(backgroundScope, state, { shots.removeFirstOrNull() ?: shot(2) }, { sent += it[0] }, { told += it }, { true }, { true })
-        router(true, w).run("watch", """{"source":"screen"}""")
+        val r = router(false, w)
+        val held = r.run("watch", """{"source":"screen"}""")
+        assertEquals(ToolStatus.NEEDS_CONFIRMATION, held.status)
+        assertFalse(state.value.screenShare)
+        broker.noteUserTranscript("yes")
+        assertEquals(ToolStatus.DONE, r.confirm(held).status)
         assertTrue(state.value.screenShare)
         advanceTimeBy(20_000)
         assertEquals(listOf<Byte>(1, 2), sent)
@@ -252,6 +257,32 @@ class SkillsTest {
         advanceTimeBy(WatchSkill.MAX_MS)
         assertFalse(state.value.screenShare)
         assertEquals(2, told.size)
+    }
+
+    @Test
+    fun losingScreenAccessStopsSharingBeforeAnotherCapture() = runTest {
+        var accessible = true
+        var shots = 0
+        val state = MutableStateFlow(AgentState())
+        val w = WatchSkill(backgroundScope, state, { shot((++shots).toByte()) }, {}, {}, { true }, { accessible })
+        w.start("screen")
+        advanceTimeBy(1000)
+        accessible = false
+        advanceTimeBy(WatchSkill.EVERY_MS)
+        assertFalse(state.value.screenShare)
+        assertEquals(1, shots)
+    }
+
+    @Test
+    fun sharingDeadlineIncludesCaptureTime() = runTest {
+        val state = MutableStateFlow(AgentState())
+        val w = WatchSkill(backgroundScope, state, {
+            kotlinx.coroutines.delay(120_000)
+            shot(1)
+        }, {}, {}, { true }, { true })
+        w.start("screen")
+        advanceTimeBy(WatchSkill.MAX_MS + 1)
+        assertFalse(state.value.screenShare)
     }
 
     private fun shot(b: Byte) = Shot.Taken(byteArrayOf(b), 1, 1)

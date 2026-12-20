@@ -21,6 +21,8 @@ Max OS is an Android voice agent (`com.maxos.app`) that operates the phone throu
 
 `docs/wire/` now holds real captures (2026-12-20: setup, setupComplete, realtimeInput, clientContent, serverContent audio/transcript/turnComplete+usage, and one toolCall→toolResponse round trip; long base64 payloads are placeholders — see `docs/wire/README.md`). `goAway`/`sessionResumptionUpdate`/`toolCallCancellation` were not observed in that short session. `WireCodecTest.capturedFramesParse` parses these files; check shapes against them before changing the codec.
 
+0.7.0 update (branch `feat/0.7`, spec in TODO §M7): Part A landed: `do_steps` batch tool, A6 before/after no-change checks with `expect`, `core/ActivityState.kt` (now lines, `whats_happening`, rate-limited silent updates), `core/SpeedLog.kt` (Diagnostics Speed card), `overlay/ActionTrail.kt` + `ActionTrailOverlay.kt` (ghost finger; hidden for snapshots), and `storage/ConversationStore.kt` (encrypted short-term memory, Auto-clear setting, `forget_conversation`). Its unit tests are `DoStepsTest`, `ActivityStateTest`, `SpeedLogTest`, `TrailMathTest`, `ConversationStoreTest` and the silent-update/barge-in cases in `SessionManagerTest`.
+
 ## Architecture
 
 - `service/MaxOsForegroundService` owns session lifetime as a microphone foreground service and mirrors `SessionManager` state into the process-wide `core/AgentStateHolder` for Compose UI (`ui/MainActivity`, `OrbScreen`, `SetupScreen`). Sessions are tap-to-start and end on goodbye or 120 s idle (`IdleEnder`).

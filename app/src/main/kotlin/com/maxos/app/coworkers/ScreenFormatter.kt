@@ -6,8 +6,12 @@ data class ScreenRead(
     val index: Map<String, UiNode>,
     val hash: Int,
     val secure: Boolean,
-    val packageName: String?
+    val packageName: String?,
+    val mapId: String? = null,
+    val navigationHint: String? = null
 ) {
+    fun withHints(): String = navigationHint?.let { "$text\n$it" } ?: text
+
     companion object {
         val SECURE = ScreenRead("""{"secure":true}""", emptyMap(), 0, true, null)
     }

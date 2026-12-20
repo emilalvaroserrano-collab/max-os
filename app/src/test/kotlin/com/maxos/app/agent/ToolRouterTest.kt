@@ -30,10 +30,33 @@ class ToolRouterTest {
 
     private fun call(name: String, args: String = "{}") = ToolCall("id${n++}", name, Json.parseToJsonElement(args) as JsonObject)
 
+    @Test fun annotationIsVisualOnlyAndRejectsSecrets() = runTest {
+        val clock = { testScheduler.currentTime }
+        val shown = mutableListOf<String>()
+        val r = ToolRouter(phone, realGuard(), ConfirmationBroker(clock), Ledger(clock), backgroundScope, annotate = { id, text ->
+            shown += "$id $text"
+            ToolResult.done("Shown")
+        })
+        assertEquals(ToolStatus.DONE, r.execute(call("annotate", """{"target":"n2","hint":"Open this"}""")).status)
+        assertEquals(ToolStatus.BLOCKED, r.execute(call("annotate", """{"target":"n2","hint":"OTP 123456"}""")).status)
+        assertEquals(listOf("n2 Open this"), shown)
+        assertTrue(phone.log.isEmpty())
+    }
+
+    @Test fun slowPaceCanBeInterruptedBeforeFirstTap() = runTest {
+        val clock = { testScheduler.currentTime }
+        val r = ToolRouter(phone, realGuard(), ConfirmationBroker(clock), Ledger(clock), backgroundScope, actionDelay = { 900L })
+        val result = async { r.execute(call("tap", """{"target":"n2"}""")) }
+        advanceTimeBy(400)
+        r.cancelAll()
+        assertEquals(ToolStatus.CANCELLED, result.await().status)
+        assertTrue(phone.log.isEmpty())
+    }
+
     @Test fun declarationsMatchRouter() {
         val names = ToolDeclarations.array.map { it.jsonObject.getValue("name").jsonPrimitive.content }
         assertEquals(ToolRouter.ALL, names.toSet())
-        assertTrue(names.size <= 36)
+        assertTrue(names.size <= 64)
     }
 
     @Test fun heldSendRunsOnlyAfterTheUserSaysYes() = runTest {

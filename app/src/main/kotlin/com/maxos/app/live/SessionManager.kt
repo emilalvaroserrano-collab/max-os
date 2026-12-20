@@ -24,6 +24,10 @@ import kotlinx.coroutines.launch
 interface SessionTools {
     suspend fun execute(call: ToolCall): ToolResult
     fun cancel(ids: List<String>)
+
+    /** Barge-in: stops whatever is running right now (A4). */
+    fun cancelActing() = Unit
+    fun takeOver() = cancelActing()
     fun onUserSaid(text: String)
     fun onMaxSaid(text: String) = Unit
     fun onUsage(usage: Usage)
@@ -60,15 +64,22 @@ class SessionManager(
     private var ending = false
     private val userTurn = StringBuilder()
     private val maxTurn = StringBuilder()
+    private var pendingSilent: String? = null
 
-    fun start() {
-        state.value = AgentState(phase = AgentPhase.Connecting)
+    private var audioStarted = false
+    private var activeCalls = 0
+
+    fun start(firstMessage: String? = null) {
+        state.value = AgentState(phase = AgentPhase.Connecting, textOnly = firstMessage != null)
         scope.launch {
             try {
                 backend.connect()
-                val early = leadIn()
-                audio.start()
-                early.forEach(backend::sendAudio)
+                if (firstMessage == null) {
+                    val early = leadIn()
+                    audio.start()
+                    audioStarted = true
+                    early.forEach(backend::sendAudio)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -79,19 +90,93 @@ class SessionManager(
             state.update { it.copy(phase = AgentPhase.Listening) }
             launchPipes()
             opening?.let(::pushUpdate)
+            firstMessage?.let(::submit)
         }
     }
 
+    fun enableVoice() {
+        if (!state.value.ready || state.value.takenOver || ended || audioStarted) return
+        try {
+            audio.start()
+            audioStarted = true
+            state.update { it.copy(textOnly = false, muted = false) }
+        } catch (e: Exception) {
+            finish(e.message ?: "Could not start voice")
+        }
+    }
+
+    /** Release the device, including the capture thread, while keeping this connection. */
+    fun useText() {
+        if (ended || !audioStarted || !state.value.ready) return
+        audioStarted = false
+        audio.stop()
+        userTurn.clear()
+        state.update { it.copy(textOnly = true, muted = false, level = 0f, phase = AgentPhase.Listening) }
+    }
+
     fun setMuted(muted: Boolean) = state.update { it.copy(muted = muted) }
+
+    /** Cancel work locally. No server response can restart it while the user has control. */
+    fun takeOver() {
+        if (ended || !state.value.ready || state.value.takenOver) return
+        state.update { it.copy(takenOver = true, phase = AgentPhase.Listening, activity = null, level = 0f) }
+        pendingSilent = null
+        userTurn.clear()
+        maxTurn.clear()
+        if (audioStarted) audio.flush()
+        tools?.takeOver()
+        idle.noteActivity()
+    }
+
+    fun resume() {
+        if (ended || !state.value.ready || !state.value.takenOver) return
+        state.update { it.copy(takenOver = false) }
+        pushUpdate("The user handed control back. Read the current screen before continuing. Never repeat completed actions.")
+    }
+
+    /** A typed turn is user content, never a synthetic voice transcript or payment approval. */
+    fun submit(raw: String) {
+        val message = raw.trim().take(MAX_MESSAGE)
+        if (message.isEmpty() || ended || ending || !state.value.ready) return
+        if (!state.value.takenOver) {
+            if (audioStarted) audio.flush()
+            tools?.takeOver()
+        }
+        userTurn.clear()
+        maxTurn.clear()
+        pendingSilent = null
+        captioner.clear()
+        idle.noteActivity()
+        state.update {
+            it.copy(userLine = message, captions = emptyList(), phase = AgentPhase.Thinking, takenOver = false, activity = null)
+        }
+        backend.sendText(message)
+    }
 
     fun stop() = finish(null)
 
     /** App-side news for the model (§3.4). [text] is built by code, never raw screen text. */
     fun pushUpdate(text: String) {
-        if (ended) return
+        if (ended || state.value.takenOver) return
         idle.noteActivity()
-        backend.sendText("(Max OS update) $text")
+        val silent = drainSilent()
+        val body = if (silent == null) text else "$text\nContext: $silent"
+        backend.sendText("(Max OS update) $body")
     }
+
+    /**
+     * A5: context that changed without Max asking. Rate-limited and latest-wins.
+     * Fallback mode (default until real-device wire capture proves turnComplete:false is silent):
+     * do not send a turn; attach the latest context to the next real update/tool result.
+     */
+    fun pushSilentUpdate(text: String) {
+        if (ended || state.value.takenOver) return
+        val clean = text.trim().take(MAX_SILENT)
+        if (clean.isEmpty()) return
+        pendingSilent = clean
+    }
+
+    private fun drainSilent(): String? = pendingSilent?.also { pendingSilent = null }
 
     /** Let the goodbye finish playing, then close. */
     fun endAfterGoodbye() {
@@ -110,13 +195,13 @@ class SessionManager(
 
     private fun launchPipes() {
         scope.launch {
-            audio.micFrames.collect { if (!state.value.muted) backend.sendAudio(it) }
+            audio.micFrames.collect { if (audioStarted && !state.value.muted && !state.value.takenOver) backend.sendAudio(it) }
         }
         scope.launch {
             // The server drops a session after 120 s without client input, so keep it alive while muted.
             while (isActive) {
                 delay(KEEPALIVE_MS)
-                if (state.value.muted) backend.sendAudio(SILENCE)
+                if (audioStarted && (state.value.muted || state.value.takenOver)) backend.sendAudio(SILENCE)
             }
         }
         scope.launch {
@@ -125,6 +210,7 @@ class SessionManager(
                     s.copy(
                         workingIn = tools?.workingIn,
                         level = when {
+                            !audioStarted || s.takenOver -> 0f
                             s.phase == AgentPhase.Speaking -> audio.speakerLevel.value
                             s.muted -> 0f
                             else -> audio.micLevel.value
@@ -134,11 +220,17 @@ class SessionManager(
                 delay(50)
             }
         }
+        // Silent updates are attached to the next real update/tool result until
+        // a real-device capture proves turnComplete:false does not trigger speech.
         scope.launch {
             while (isActive) {
                 delay(1_000)
                 if (tools?.busy == true) idle.noteActivity()
                 if (!ending && idle.isIdle()) {
+                    if (state.value.textOnly || state.value.takenOver) {
+                        finish(null)
+                        return@launch
+                    }
                     backend.sendText("(Max OS update) Nobody has spoken for two minutes. Say a short goodbye; the session is closing.")
                     endAfterGoodbye()
                 }
@@ -148,15 +240,29 @@ class SessionManager(
     }
 
     private fun onEvent(e: LiveEvent) {
+        if (state.value.takenOver) {
+            when (e) {
+                is LiveEvent.ToolCalls -> {
+                    e.calls.forEach { backend.sendToolResponse(it.id, it.name, ToolResult.cancelled().toJson()) }
+                    return
+                }
+
+                is LiveEvent.Closed, is LiveEvent.UsageUpdate, LiveEvent.Reconnecting, is LiveEvent.Reconnected -> Unit
+
+                else -> return
+            }
+        }
         when (e) {
             is LiveEvent.AudioChunk -> {
                 flushUserTurn()
                 idle.noteActivity()
+                if (!audioStarted) return
                 audio.play(e.pcm)
                 state.update { it.copy(phase = AgentPhase.Speaking) }
             }
 
             is LiveEvent.InputTranscript -> {
+                if (!audioStarted) return
                 idle.noteActivity()
                 if (userTurn.isEmpty()) state.update { it.copy(userLine = "") }
                 userTurn.append(e.text)
@@ -171,11 +277,12 @@ class SessionManager(
             is LiveEvent.OutputTranscript -> {
                 idle.noteActivity()
                 maxTurn.append(e.text)
-                state.update { it.copy(captions = captioner.onFragment(e.text)) }
+                state.update { it.copy(captions = if (it.textOnly) listOf(maxTurn.toString().takeLast(4000)) else captioner.onFragment(e.text)) }
             }
 
             LiveEvent.Interrupted -> {
-                audio.flush() // barge-in: silence now
+                if (audioStarted) audio.flush() // barge-in: silence now
+                tools?.cancelActing()
                 flushMaxTurn()
                 state.update { it.copy(phase = AgentPhase.Listening) }
             }
@@ -196,7 +303,7 @@ class SessionManager(
             is LiveEvent.UsageUpdate -> tools?.onUsage(e.usage)
 
             LiveEvent.Reconnecting -> {
-                audio.flush()
+                if (audioStarted) audio.flush()
                 state.update { it.copy(phase = AgentPhase.Reconnecting) }
             }
 
@@ -218,9 +325,19 @@ class SessionManager(
     private fun runTool(call: ToolCall) {
         scope.launch {
             DiagLog.log { "call ${call.id} ${call.name} ${call.sizes()}" }
+            activeCalls++
             state.update { it.copy(acting = true) }
-            val result = tools?.execute(call) ?: ToolResult.failed("Phone control isn't available.")
-            state.update { it.copy(acting = false) }
+            val result = try {
+                if (state.value.takenOver) {
+                    ToolResult.cancelled()
+                } else {
+                    val r = tools?.execute(call) ?: ToolResult.failed("Phone control isn't available.")
+                    drainSilent()?.let { ctx -> r.copy(summary = "${r.summary} [Context: $ctx]") } ?: r
+                }
+            } finally {
+                activeCalls--
+                if (!ended) state.update { it.copy(acting = activeCalls > 0) }
+            }
             DiagLog.log { "result ${call.id} ${result.diag(call.name)}" }
             backend.sendToolResponse(call.id, call.name, result.toJson())
         }
@@ -234,7 +351,7 @@ class SessionManager(
 
     private fun flushMaxTurn() {
         if (maxTurn.isEmpty()) return
-        tools?.onMaxSaid(maxTurn.toString().trim())
+        if (!state.value.textOnly) tools?.onMaxSaid(maxTurn.toString().trim())
         maxTurn.clear()
     }
 
@@ -251,10 +368,12 @@ class SessionManager(
         scope.cancel()
     }
 
-    private companion object {
+    companion object {
+        const val MAX_MESSAGE = 2000
         const val GOODBYE_MIN_MS = 4_000L
         const val GOODBYE_MAX_MS = 12_000L
         const val KEEPALIVE_MS = 30_000L
+        const val MAX_SILENT = 150
         val SILENCE = ByteArray(3_200)
     }
 }

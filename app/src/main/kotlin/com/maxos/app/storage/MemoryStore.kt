@@ -25,6 +25,14 @@ class MemoryStore(
 
     private var talk = emptyList<Turn>()
 
+    val instructions: String get() = load(INSTRUCTIONS).orEmpty()
+
+    fun saveInstructions(text: String): Boolean {
+        if (isSecret(text) || text.length > 500) return false
+        save(INSTRUCTIONS, text.trim().ifEmpty { null })
+        return true
+    }
+
     var enabled: Boolean
         get() = load(ENABLED) != "false"
         set(value) = save(ENABLED, value.toString())
@@ -80,6 +88,7 @@ class MemoryStore(
     private inline fun <reified T> read(key: String): T? = load(key)?.let { runCatching { Json.decodeFromString<T>(it) }.getOrNull() }
 
     companion object {
+        private const val INSTRUCTIONS = "assistant_instructions"
         private const val ENABLED = "memory_enabled"
         private const val FACTS = "memory_facts"
         private val OLD_TALK = listOf("memory_current", "memory_previous")

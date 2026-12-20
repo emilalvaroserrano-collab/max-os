@@ -30,7 +30,9 @@ data class LiveConfig(
     val thinkingLevel: String? = "MINIMAL",
     val googleSearch: Boolean = true,
     val systemInstruction: String,
-    val functionDeclarations: JsonArray
+    val functionDeclarations: JsonArray,
+    /** A saved resumption handle: the model keeps its own context if it is still valid (A7). */
+    val resumeHandle: String? = null
 )
 
 /** One decoded server frame. Several fields can be present at once. */
@@ -108,7 +110,7 @@ object WireCodec {
         }
     }.toString()
 
-    fun text(text: String): String = buildJsonObject {
+    fun text(text: String, turnComplete: Boolean = true): String = buildJsonObject {
         putJsonObject("clientContent") {
             putJsonArray("turns") {
                 addJsonObject {
@@ -116,7 +118,7 @@ object WireCodec {
                     putJsonArray("parts") { addJsonObject { put("text", text) } }
                 }
             }
-            put("turnComplete", true)
+            put("turnComplete", turnComplete)
         }
     }.toString()
 

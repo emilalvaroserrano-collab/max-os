@@ -3,6 +3,7 @@ package com.maxos.app.agent
 import com.maxos.app.access.Pt
 import com.maxos.app.coworkers.FieldKind
 import com.maxos.app.coworkers.ScreenRead
+import com.maxos.app.storage.AppMapStore
 
 /** What a target points at, for the SafetyGuard. [password] also covers codes, cards and account numbers. */
 data class TargetInfo(
@@ -39,7 +40,11 @@ data class TypeRequest(
 
 /** The phone as the tools see it. Implemented by the accessibility service; faked in tests. */
 interface PhoneController {
+    val maps: AppMapStore? get() = null
     suspend fun readScreen(interactiveOnly: Boolean): ScreenRead
+
+    /** A verification read must never change the ids the guard just inspected. */
+    suspend fun peekScreen(): ScreenRead = readScreen(false)
 
     /** Details of [target] (id, visible text or "x,y"), or of the app on screen when null. */
     suspend fun inspect(target: String?): TargetInfo?
@@ -71,7 +76,13 @@ interface PhoneController {
     suspend fun draw(points: List<Pt>, durationMs: Long): ActionOutcome
     suspend fun go(action: String): ActionOutcome
     suspend fun openApp(name: String): ActionOutcome
+    suspend fun openApp(name: String, screen: String?, query: String?): ActionOutcome = openApp(name)
     suspend fun waitFor(text: String?, timeoutMs: Long): ScreenRead
+
+    /** Waits for the screen to settle after an action: at least 80 ms, at most [maxMs]. */
+    suspend fun settle(maxMs: Long = 1_500) {
+        waitFor(null, maxMs)
+    }
 }
 
 /** Background multi-step tasks (Operator). */

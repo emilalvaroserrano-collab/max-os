@@ -114,6 +114,7 @@ class OperatorTest {
     }
 
     @Test fun detectsLoopsAndBadReplies() = runTest {
+        phone.screen = { ScreenRead("APP com.example", emptyMap(), 1, false, "com.example") }
         assertEquals(ToolStatus.FAILED, operator(0, """{"action":"tap","target":"a"}""").run("x").status)
         assertEquals(3, phone.log.size)
         assertEquals(ToolStatus.FAILED, operator(0, "not json").run("x").status)

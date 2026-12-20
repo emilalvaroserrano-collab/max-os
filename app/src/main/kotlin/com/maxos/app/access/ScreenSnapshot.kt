@@ -13,6 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 sealed interface Shot {
     /** [ocr] is the on-device OCR text of the same frame (empty when OCR found nothing or failed). */
@@ -31,11 +33,29 @@ fun snapshotRefusal(packageName: String?, nodes: Collection<UiNode>, ownPackage:
 
 /** One on-demand screenshot, at most 1280 px on the long edge. */
 class ScreenSnapshot(private val service: AccessibilityService, private val controller: AccessibilityPhoneController) {
-    suspend fun take(): Shot {
+    private val gate = Mutex()
+
+    suspend fun take(): Shot = gate.withLock {
+        takeFrame()
+    }
+
+    private suspend fun takeFrame(): Shot {
         if (Build.VERSION.SDK_INT < 30) return Shot.Refused("Screenshots need Android 11 or newer.", false)
-        val read = controller.readScreen(false)
+        val read = controller.peekScreen()
         snapshotRefusal(read.packageName, read.index.values, service.packageName)?.let { return Shot.Refused(it, true) }
-        return capture()
+        // The ghost finger is not part of what the user's screen actually shows (A3).
+        controller.setTrailVisible(false)
+        return try {
+            val frame = capture()
+            val current = controller.peekScreen()
+            if (current.secure || current.packageName != read.packageName || snapshotRefusal(current.packageName, current.index.values, service.packageName) != null) {
+                Shot.Refused("The screen changed or became private.", true)
+            } else {
+                frame
+            }
+        } finally {
+            controller.setTrailVisible(true)
+        }
     }
 
     @RequiresApi(30)

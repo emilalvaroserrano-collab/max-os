@@ -33,14 +33,18 @@ class Live1BidiBackend(
     private val maxAttempts: Int = 12,
     private val setupTimeoutMs: Long = 15_000,
     /** Raw server frames, for capturing wire samples in tests. */
-    private val onRawFrame: ((String) -> Unit)? = null
+    private val onRawFrame: ((String) -> Unit)? = null,
+    private val fallbackContext: () -> String? = { null }
 ) : LiveBackend {
     private inner class Conn : WebSocketListener() {
         val ready = CompletableDeferred<Unit>()
         lateinit var socket: WebSocket
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            val setup = WireCodec.setup(config, handle, config.voices[voiceIndex])
+            val resume = handle
+            val context = if (resume == null) fallbackContext() else null
+            val setupConfig = if (context == null) config else config.copy(systemInstruction = "${config.systemInstruction}\n\n$context")
+            val setup = WireCodec.setup(setupConfig, resume, config.voices[voiceIndex])
             DiagLog.log { WireCodec.describeSetup(setup) }
             webSocket.send(setup)
         }
@@ -50,7 +54,7 @@ class Live1BidiBackend(
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             webSocket.close(1000, null)
-            DiagLog.log { "closed $code $reason" }
+            DiagLog.log { "closed $code" }
             val fatal = code == 1007 || code == 1008
             val error = when {
                 "quota" in reason -> FatalLiveException("Your service key has no quota left right now. Try again later, or check your plan with the key's provider.")
@@ -81,7 +85,10 @@ class Live1BidiBackend(
 
     @Volatile private var current: Conn? = null
 
-    @Volatile private var handle: String? = null
+    @Volatile private var handle: String? = config.resumeHandle
+
+    /** The latest resumption handle, for the conversation store (A7). */
+    val resumptionHandle: String? get() = handle
 
     @Volatile private var closed = false
 
@@ -99,6 +106,10 @@ class Live1BidiBackend(
             try {
                 return open()
             } catch (e: FatalLiveException) {
+                if (handle != null && !e.aboutVoice) {
+                    handle = null
+                    continue
+                }
                 if (!e.aboutVoice || voiceIndex == config.voices.lastIndex) throw e
                 voiceIndex++
             }
@@ -194,7 +205,7 @@ class Live1BidiBackend(
     }
 
     override fun sendAudio(pcm: ByteArray) = send(WireCodec.audio(pcm))
-    override fun sendText(text: String) = send(WireCodec.text(text))
+    override fun sendText(text: String, turnComplete: Boolean) = send(WireCodec.text(text, turnComplete))
     override fun sendImage(jpeg: ByteArray) = send(WireCodec.image(jpeg))
     override fun sendToolResponse(id: String, name: String, response: JsonObject) = send(WireCodec.toolResponse(id, name, response))
 

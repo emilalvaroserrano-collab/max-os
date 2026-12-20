@@ -32,7 +32,7 @@ interface LiveBackend {
 
     /** 16 kHz mono PCM16. */
     fun sendAudio(pcm: ByteArray)
-    fun sendText(text: String)
+    fun sendText(text: String, turnComplete: Boolean = true)
     fun sendImage(jpeg: ByteArray)
     fun sendToolResponse(id: String, name: String, response: JsonObject)
 
