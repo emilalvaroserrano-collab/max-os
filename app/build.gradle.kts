@@ -12,8 +12,8 @@ android {
         applicationId = "com.maxos.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.7.2"
+        versionCode = 11
+        versionName = "0.7.3"
         // -Pabi=arm64-v8a builds a smaller APK for modern phones only.
         buildConfigField("boolean", "DIAG", "false")
         // Optional pinned Termux APK checksum for the verified installer; empty disables APK installs.
