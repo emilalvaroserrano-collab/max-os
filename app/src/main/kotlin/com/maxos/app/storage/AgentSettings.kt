@@ -31,6 +31,13 @@ class AgentSettings(context: Context) {
             prefs.edit().putBoolean(KEY_WAKE, value).apply()
         }
 
+    /** Packages whose notifications Max must not read. */
+    var hiddenApps: Set<String>
+        get() = prefs.getStringSet(KEY_HIDDEN, null).orEmpty().toSet()
+        set(value) {
+            prefs.edit().putStringSet(KEY_HIDDEN, value).apply()
+        }
+
     /** Playback boost: 1 is the model's original level. Applies immediately, also mid-session. */
     var voiceGain: Float
         get() = prefs.getFloat(KEY_GAIN, AudioEngine.DEFAULT_GAIN).coerceIn(1f, AudioEngine.MAX_GAIN)
@@ -41,6 +48,7 @@ class AgentSettings(context: Context) {
     private companion object {
         const val FILE = "agent_settings"
         const val KEY_WAKE = "wake_word"
+        const val KEY_HIDDEN = "hidden_apps"
         const val KEY_GAIN = "voice_gain"
         const val KEY_MODE = "control_mode"
     }

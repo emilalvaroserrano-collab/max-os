@@ -33,7 +33,7 @@ class ToolRouterTest {
     @Test fun declarationsMatchRouter() {
         val names = ToolDeclarations.array.map { it.jsonObject.getValue("name").jsonPrimitive.content }
         assertEquals(ToolRouter.ALL, names.toSet())
-        assertTrue(names.size <= 16)
+        assertTrue(names.size <= 26)
     }
 
     @Test fun heldSendRunsOnlyAfterTheUserSaysYes() = runTest {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -51,6 +52,8 @@ fun OrbScreen(
     state: AgentState,
     onOrbTap: () -> Unit,
     onToggleMute: () -> Unit,
+    onCamera: () -> Unit,
+    onAnswer: (id: String, approved: Boolean) -> Unit,
     phoneControlOn: Boolean,
     wakeWordOn: Boolean,
     onWakeWordOn: () -> Unit,
@@ -98,8 +101,19 @@ fun OrbScreen(
             state.captions.forEach {
                 Text(it, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             }
+            // With phone control on, the floating card asks instead.
+            state.confirmation?.takeIf { !phoneControlOn }?.let { c ->
+                Text(c.question, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = { onAnswer(c.id, false) }) { Text("Cancel") }
+                    Button(onClick = { onAnswer(c.id, true) }) { Text("Approve") }
+                }
+            }
             if (state.active) {
-                OutlinedButton(onClick = onToggleMute) { Text(if (state.muted) "Unmute" else "Mute") }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = onToggleMute) { Text(if (state.muted) "Unmute" else "Mute") }
+                    OutlinedButton(onClick = onCamera) { Text("Camera") }
+                }
             } else {
                 if (!phoneControlOn) {
                     Text("Phone control is off, so Max can talk but not act.", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)

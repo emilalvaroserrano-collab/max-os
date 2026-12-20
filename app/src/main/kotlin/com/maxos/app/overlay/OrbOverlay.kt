@@ -183,7 +183,7 @@ private class OrbView(context: Context) : View(context) {
     private var flashing = false
 
     fun render(s: AgentState) {
-        if (s.phase == state.phase && abs(s.level - state.level) < 0.02f) return
+        if (s.phase == state.phase && s.screenShare == state.screenShare && abs(s.level - state.level) < 0.02f) return
         state = s
         contentDescription = if (s.active) "Stop Max" else "Talk to Max"
         invalidate()
@@ -205,6 +205,11 @@ private class OrbView(context: Context) : View(context) {
         canvas.drawCircle(r, r, r * (0.8f + 0.2f * state.level), paint)
         paint.alpha = 255
         canvas.drawCircle(r, r, r * 0.68f, paint)
+        if (state.screenShare) {
+            // A red dot while Max can see the screen.
+            paint.color = 0xFFEF4444.toInt()
+            canvas.drawCircle(r * 1.6f, r * 0.4f, r * 0.28f, paint)
+        }
     }
 }
 

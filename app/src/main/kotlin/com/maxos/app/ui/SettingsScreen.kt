@@ -62,7 +62,8 @@ fun SettingsScreen(
             title = { Text("Give Max full control?") },
             text = {
                 Text(
-                    "Max will send messages, make payments, delete things and type passwords without asking first. " +
+                    "Max will call people, send messages, make payments, delete things and type passwords without asking first. A misread screen or a trick message could cause a mistake. " +
+                        "Max still asks before messaging or calling a number you don't know, or sending a code. " +
                         "Hard blocks still apply: enabling accessibility or granting permissions, changing Max OS settings, " +
                         "blind taps on secure screens, and passwords the model invented."
                 )
@@ -93,7 +94,7 @@ fun SettingsScreen(
         Text("Agent control", style = MaterialTheme.typography.titleMedium)
         ControlOption(
             title = "Approval layer (recommended)",
-            description = "Max asks before sending messages, making payments, deleting things, changing account settings or typing passwords. Payments also need an on-screen Approve tap.",
+            description = "Max asks before calling, sending messages, making payments, deleting things, changing account settings or typing passwords. Payments also need an on-screen Approve tap.",
             selected = controlMode == ControlMode.APPROVAL,
             onClick = { onControlModeChange(ControlMode.APPROVAL) }
         )
@@ -158,6 +159,9 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         OutlinedButton(onClick = onOpenAppSettings) { Text("Open App info") }
+
+        HorizontalDivider()
+        ConnectionsSection(onOpenAppSettings)
 
         HorizontalDivider()
         Text("Phone control: ${if (phoneControlOn) "on ✓" else "off"}", style = MaterialTheme.typography.titleMedium)

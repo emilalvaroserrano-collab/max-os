@@ -129,7 +129,11 @@ class MainActivity : ComponentActivity() {
             )
         }
 
-        if (showUsage) {
+        if (state.camera) {
+            val close = { AgentStateHolder.update { it.copy(camera = false) } }
+            BackHandler { close() }
+            CameraScreen(state.captions.joinToString(" "), close)
+        } else if (showUsage) {
             BackHandler { showUsage = false }
             UsageScreen(
                 today = usage.today(),
@@ -169,6 +173,8 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onToggleMute = { MaxOsForegroundService.toggleMute(this) },
+                onCamera = { AgentStateHolder.update { it.copy(camera = true) } },
+                onAnswer = { id, approved -> MaxOsForegroundService.answer(this, id, approved) },
                 phoneControlOn = phone != null,
                 wakeWordOn = wakeWordOn,
                 onWakeWordOn = { setWakeWord(true) },

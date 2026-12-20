@@ -15,7 +15,7 @@ Later/optional: `gemini-live-duplex-1` behind the same `LiveBackend` interface
 | D3 | All agent logic lives in `MaxOsForegroundService` (type `microphone`). | Keeps working across app switches and screen-off. |
 | D4 | **Gemini Live 1** as the voice brain. | GA, 70+ languages (Taglish), 2,000+ voices, turn-based (safer confirmations), background reasoning with spoken progress (`thinking_level` low+), accepts mid-session **text** (lets the app push updates), cheap: ≈ $0.005/min audio in + $0.018/min audio out (paid tier). |
 | D5 | Transport: **BidiGenerateContent WebSocket** first. | Matches the working AI Studio sample (compression, voice, search). Live Interactions API is the alternative transport (same model) — keep `LiveBackend` swappable. |
-| D6 | **Hybrid control**: Live 1 does short actions directly; an **Operator** coworker runs long multi-step jobs; the accessibility tree is ground truth; a **screenshot is taken only on demand** (`look_at_screen`) for apps with empty/unlabeled trees (games, canvas apps). No continuous screen sharing in v1. | Accuracy (exact node ids and positions, no pixel guessing) + coverage (vision when the tree is thin, Operator for long flows) + privacy (only the needed moment leaves the phone) + lower cost. |
+| D6 | **Hybrid control**: Live 1 does short actions directly; an **Operator** coworker runs long multi-step jobs; the accessibility tree is ground truth; a **screenshot is taken only on demand** (`look_at_screen`) for apps with empty/unlabeled trees (games, canvas apps). Live screen or camera viewing only when the user asks (`watch`, at most 5 minutes, visible sign, same privacy refusals). | Accuracy (exact node ids and positions, no pixel guessing) + coverage (vision when the tree is thin, Operator for long flows) + privacy (only the needed moment leaves the phone) + lower cost. |
 | D7 | BYOK: API key in Android Keystore; native socket sends `x-goog-api-key` header (never in the URL/logs). | Personal build. Ephemeral tokens only if distributed. |
 | D8 | Session-based, not always-on. Starts from the orb; ends on goodbye or idle. | Privacy (bystanders) and cost. |
 | D9 | Paid tier for real use. | Free-tier data may be used to improve Google products — and Max OS sends screen content. |
@@ -195,7 +195,7 @@ Debounced window/content events; settled = 300 ms quiet or 3 s max. Actuating to
 - Payments/transfers: also require an on-screen **Approve** tap; the tap is reported to the model as an `(Max OS update)` turn.
 
 ### 5.7 ScreenSnapshot (on demand only)
-- Triggered only by `look_at_screen` (or by the Operator when the tree is thin). No continuous streaming in v1.
+- Triggered only by `look_at_screen` (or by the Operator when the tree is thin). Live viewing exists only through `watch`, at the user's request: one picture every 2 s when the screen changes, same refusals, 5-minute limit.
 - `AccessibilityService.takeScreenshot` (API 30+) → ≤ 1280 px long edge, JPEG ~0.8; sent once as an image (`realtimeInput.video` single frame or an inline image part in `clientContent` — pick whichever the §1 capture shows the model actually uses), then the tool result says `done`.
 - Refused (status `blocked`, no image sent) on: secure screens, visible password fields, banking/wallet/health apps, Max OS settings.
 - Orb flashes once when a snapshot is taken, so the user knows the screen left the phone.
@@ -273,7 +273,7 @@ How you work:
 
 ### M6 — Hardening
 - [ ] `Live1InteractionsBackend` (optional) and `DuplexBackend` (experimental) behind `LiveBackend`.
-- [ ] Optional continuous screen share (1 FPS, off by default, privacy pauses).
+- [x] Live screen and camera viewing (`watch`).
 - [ ] Battery/thermal 30-min test; latency metrics; edge cases (rotation, keyboard over nodes, split-screen, calls, BT, network loss, revoked accessibility).
 - [x] R8 release build (unsigned).
 - [ ] Release signing, privacy text, ADRs.
@@ -281,6 +281,12 @@ How you work:
 - [x] Wake word ("Hey Max", "Hey Maxie", "Maxie", and "Max" at the start of a sentence), off by default. Runs offline with sherpa-onnx 2.0.4 and its gigaspeech 3.3M keyword model (`assets/wake`); the words said while connecting are kept and sent. Mic foreground services can't start at boot, so the app must be opened once after a restart. **Not tested with a real voice on a phone, nor for battery use.**
 - [x] Memory (`MemoryStore`, encrypted, on device): long-term facts via `remember`/`forget`, plus the current and previous conversation. Secrets are refused, notes are framed as data and never as permission, and nothing is used while the phone is locked.
 - [x] Personality and language rules (`SystemInstruction.kt`, which supersedes the §6 text): English or Taglish unless the user explicitly asks for another language.
+- [x] Skills (`skills/`), tools that use Android APIs instead of the screen. All go through `ToolRouter.runSkill`: anything that reaches other people is held for approval; in full control it runs at once, except messages or calls to numbers that are neither a contact nor spoken by the user, and texts containing codes. Refused while the phone is locked (alarms excepted).
+  - Direct: calendar, contacts, calls, SMS, alarms/timers, directions. **Not tested: a real SMS, call or calendar write.**
+  - Routines: described, or shown once (`TeachRecorder`; passwords and private apps are never recorded).
+  - Notifications: read, rank, reply. Sign-in codes are masked on the phone; banking apps and apps the user switched off are never read.
+  - Reminders: by time, or on arriving/leaving a saved place; `act` ones start a session by themselves if the wake word is on, otherwise from the notification. **Place reminders not tested outdoors.**
+  - Live camera and screen (`watch`).
 - [ ] Voice and model as user settings (currently defaults in `LiveConfig`).
 - [ ] Replace deprecated `EncryptedSharedPreferences`.
 

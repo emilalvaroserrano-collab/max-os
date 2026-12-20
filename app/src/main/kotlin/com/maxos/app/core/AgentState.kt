@@ -13,6 +13,7 @@ data class AgentState(
     val acting: Boolean = false,
     val awaitingConfirmation: Boolean = false,
     val screenShare: Boolean = false,
+    val camera: Boolean = false,
     val muted: Boolean = false,
     /** 0..1 loudness of whoever is currently audible (mic while listening, speaker while speaking). */
     val level: Float = 0f,

@@ -47,6 +47,8 @@ class SessionManager(
     private val tools: SessionTools? = null,
     /** Frees the mic and returns what was said while connecting, starting with the wake word. */
     private val leadIn: () -> List<ByteArray> = { emptyList() },
+    /** News that made the app start this session, e.g. a reminder that is due. */
+    private val opening: String? = null,
     private val onEnded: (error: String?) -> Unit = {}
 ) {
     private val scope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
@@ -72,6 +74,7 @@ class SessionManager(
             idle.noteActivity()
             state.update { it.copy(phase = AgentPhase.Listening) }
             launchPipes()
+            opening?.let(::pushUpdate)
         }
     }
 

@@ -7,6 +7,9 @@ import com.maxos.app.core.PendingConfirmation
 import com.maxos.app.coworkers.Operator
 import com.maxos.app.coworkers.OperatorBrain
 import com.maxos.app.live.SessionTools
+import com.maxos.app.skills.Skill
+import com.maxos.app.skills.TeachRecorder
+import com.maxos.app.skills.WatchSkill
 import com.maxos.app.storage.MemoryStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,7 +29,11 @@ class AgentTools(
     private val saveUsage: (Usage) -> Unit,
     endSession: () -> Unit,
     approvalRequired: () -> Boolean = { true },
-    private val memory: MemoryStore? = null
+    private val memory: MemoryStore? = null,
+    skills: List<Skill> = emptyList(),
+    openCamera: () -> Boolean = { false },
+    /** Calls, messages, notifications and places are off limits to whoever holds a locked phone. */
+    private val locked: () -> Boolean = { false }
 ) : SessionTools {
     private val broker = ConfirmationBroker(clock)
     private val ledger = Ledger(clock)
@@ -37,6 +44,15 @@ class AgentTools(
         scope = scope,
         notify = pushUpdate,
         screenshot = { (shoot() as? Shot.Taken)?.jpeg }
+    )
+    private val watch = WatchSkill(
+        scope = scope,
+        state = state,
+        shoot = ::shoot,
+        send = sendImage,
+        tell = pushUpdate,
+        openCamera = openCamera,
+        canSeeScreen = { MaxOsAccessibilityService.instance.value != null }
     )
     private val router = ToolRouter(
         phone, guard, broker, ledger, scope,
@@ -50,16 +66,18 @@ class AgentTools(
             state.update { if (it.confirmation?.id == id) it.copy(confirmation = null, awaitingConfirmation = false) else it }
         },
         approvalRequired = approvalRequired,
-        memory = memory
+        memory = memory,
+        skills = skills + watch
     ).also { operator.router = it }
 
-    override val busy get() = operator.running
+    override val busy get() = operator.running || watch.watching
     override val lastTask get() = operator.lastGoal
 
     override suspend fun execute(call: ToolCall): ToolResult {
         if (MaxOsAccessibilityService.instance.value == null && call.name !in ToolRouter.OFF_SCREEN) {
             return ToolResult.failed("Phone control is off. Ask the user to turn on Max OS in Accessibility settings.")
         }
+        if (locked() && call.name in ToolRouter.SKILLS && call.name != "set_alarm") return ToolResult.blocked("The phone is locked. Ask the user to unlock it first.")
         return router.execute(call)
     }
 
@@ -96,7 +114,11 @@ class AgentTools(
         if (autonomous) router.cancelConfirmations()
     }
 
-    fun shutdown() = router.cancelAll()
+    fun shutdown() {
+        watch.stop()
+        TeachRecorder.active = null
+        router.cancelAll()
+    }
 
     private suspend fun shoot(): Shot {
         val s = MaxOsAccessibilityService.instance.value ?: return Shot.Refused("Phone control is off.", false)

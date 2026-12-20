@@ -12,8 +12,8 @@ android {
         applicationId = "com.maxos.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
         // -Pabi=arm64-v8a builds a smaller APK for modern phones only.
         ndk { abiFilters += (findProperty("abi") as String?)?.let(::listOf) ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
@@ -47,6 +47,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.view)
     // Offline wake word. Not on Maven Central: GitHub release v2.0.4, static-link-onnxruntime AAR.
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
     debugImplementation(libs.compose.ui.tooling)

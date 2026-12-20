@@ -1,6 +1,9 @@
 package com.maxos.app.agent
 
 import com.maxos.app.coworkers.ScreenRead
+import com.maxos.app.skills.NeedsAccess
+import com.maxos.app.skills.Skill
+import com.maxos.app.skills.Step
 import com.maxos.app.storage.MemoryStore
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -40,9 +43,12 @@ class ToolRouter(
     private val onResolved: (id: String) -> Unit = {},
     private val approvalRequired: () -> Boolean = { true },
     private val memory: MemoryStore? = null,
+    skills: List<Skill> = emptyList(),
     private val timeoutMs: Long = 15_000
 ) {
     private val actuation = Mutex()
+    private val skillFor = skills.flatMap { s -> s.tools.map { it to s } }.toMap()
+    private val heldSkills = ConcurrentHashMap<String, suspend () -> ToolResult>()
     private val waiters = ConcurrentHashMap<String, CompletableDeferred<ToolResult>>()
     private val inFlight = ConcurrentHashMap<String, Deferred<ToolResult>>()
 
@@ -100,6 +106,7 @@ class ToolRouter(
     suspend fun awaitConfirmation(id: String): ToolResult = waiters[id]?.await() ?: ToolResult.cancelled()
 
     private fun resolve(id: String, r: ToolResult) {
+        heldSkills.remove(id)
         waiters.remove(id)?.complete(r)
         onResolved(id)
     }
@@ -151,6 +158,8 @@ class ToolRouter(
                 actuation.withLock { checkThenAct(call) }
             }
 
+            in skillFor -> runSkill(skillFor.getValue(call.name), call)
+
             else -> ToolResult.failed("Unknown tool ${call.name}.")
         }
     }
@@ -176,7 +185,7 @@ class ToolRouter(
     private suspend fun checkThenAct(call: ToolCall): ToolResult {
         val a = call.args
         // Also stops the agent from pressing its own Approve button.
-        if (approvalRequired() && broker.hasPending()) return ToolResult.blocked("Waiting for the user to confirm the last question.")
+        if (broker.hasPending()) return ToolResult.blocked("Waiting for the user to confirm the last question.")
         val info = when (call.name) {
             "tap_xy" -> phone.inspectAt(a.int("x") ?: return missing("x"), a.int("y") ?: return missing("y"))
             "tap" -> phone.inspect(a.str("target") ?: return missing("target"))
@@ -199,29 +208,53 @@ class ToolRouter(
             is Verdict.Hold -> {
                 if (!approvalRequired()) return act(call.name, a.toStringMap())
                 val q = question(call, ctx, v)
-                val id = broker.hold(HeldAction(call.name, a.toStringMap(), q, v.approveTap, info?.label.orEmpty(), info?.packageName))
-                waiters[id] = CompletableDeferred()
-                onHold(id, q)
-                scope.launch {
-                    delay(CONFIRM_WAIT_MS)
-                    if (waiters.containsKey(id)) {
-                        broker.cancel(id)
-                        resolve(id, ToolResult(ToolStatus.CANCELLED, "The user did not confirm in time."))
-                    }
-                }
-                ToolResult(
-                    ToolStatus.NEEDS_CONFIRMATION,
-                    q,
-                    buildJsonObject {
-                        put("confirmation_id", id)
-                        put("question", q)
-                        if (v.approveTap) put("approve_tap_required", true)
-                    }
-                )
+                hold(HeldAction(call.name, a.toStringMap(), q, v.approveTap, info?.label.orEmpty(), info?.packageName))
             }
 
             Verdict.Allow -> act(call.name, a.toStringMap())
         }
+    }
+
+    /** Same rules as [checkThenAct], for work that doesn't go through the screen. */
+    private suspend fun runSkill(skill: Skill, call: ToolCall): ToolResult = try {
+        when (val step = skill.prepare(call.name, call.args, broker::userSaid)) {
+            is Step.Result -> step.result
+
+            is Step.Run -> if (broker.hasPending()) waiting() else actuation.withLock { step.run() }
+
+            is Step.Ask -> when {
+                broker.hasPending() -> waiting()
+                !approvalRequired() && !step.always -> actuation.withLock { step.run() }
+                else -> hold(HeldAction(call.name, emptyMap(), step.question, false), step.run)
+            }
+        }
+    } catch (e: NeedsAccess) {
+        ToolResult.failed("${e.what} is off. Ask the user to open Max OS, tap the gear, and turn on ${e.what} under Connections.")
+    }
+
+    private fun waiting() = ToolResult.blocked("Waiting for the user to confirm the last question.")
+
+    private fun hold(action: HeldAction, skillRun: (suspend () -> ToolResult)? = null): ToolResult {
+        val id = broker.hold(action)
+        skillRun?.let { heldSkills[id] = it }
+        waiters[id] = CompletableDeferred()
+        onHold(id, action.question)
+        scope.launch {
+            delay(CONFIRM_WAIT_MS)
+            if (waiters.containsKey(id)) {
+                broker.cancel(id)
+                resolve(id, ToolResult(ToolStatus.CANCELLED, "The user did not confirm in time."))
+            }
+        }
+        return ToolResult(
+            ToolStatus.NEEDS_CONFIRMATION,
+            action.question,
+            buildJsonObject {
+                put("confirmation_id", id)
+                put("question", action.question)
+                if (action.requiresApproveTap) put("approve_tap_required", true)
+            }
+        )
     }
 
     private suspend fun confirm(a: JsonObject): ToolResult {
@@ -233,8 +266,11 @@ class ToolRouter(
             }
 
             is ConfirmResult.Approved -> {
+                val skillRun = heldSkills.remove(id)
                 val result = actuation.withLock {
-                    if (unchanged(r.action)) {
+                    if (skillRun != null) {
+                        skillRun()
+                    } else if (unchanged(r.action)) {
                         act(r.action.tool, r.action.args)
                     } else {
                         ToolResult.failed("The screen changed since the user was asked, so nothing was done. Read the screen and ask again.")
@@ -287,7 +323,22 @@ class ToolRouter(
     companion object {
         private const val CONFIRM_WAIT_MS = 31_000L
         val ACTUATING = setOf("tap", "tap_xy", "type_text", "scroll", "go", "open_app")
-        val ALL = ACTUATING + setOf(
+
+        /** Handled by [Skill]s. */
+        val SKILLS = setOf(
+            "calendar",
+            "find_contact",
+            "phone_call",
+            "send_sms",
+            "set_alarm",
+            "navigate",
+            "routine",
+            "notifications",
+            "reminder",
+            "watch"
+        )
+
+        val ALL = ACTUATING + SKILLS + setOf(
             "read_screen",
             "wait_for",
             "task_status",
@@ -301,7 +352,7 @@ class ToolRouter(
         )
 
         /** Work without access to the screen. */
-        val OFF_SCREEN = setOf("end_session", "remember", "forget")
+        val OFF_SCREEN = setOf("end_session", "confirm_action", "remember", "forget") + SKILLS
     }
 }
 

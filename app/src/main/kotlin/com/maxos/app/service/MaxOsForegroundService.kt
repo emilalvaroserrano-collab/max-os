@@ -43,11 +43,14 @@ import com.maxos.app.live.LiveBackend
 import com.maxos.app.live.LiveConfig
 import com.maxos.app.live.SessionManager
 import com.maxos.app.live.systemInstruction
+import com.maxos.app.skills.CameraFeed
+import com.maxos.app.skills.openActivity
 import com.maxos.app.storage.AgentSettings
 import com.maxos.app.storage.ControlMode
 import com.maxos.app.storage.MemoryStore
 import com.maxos.app.storage.SecureApiKeyStore
 import com.maxos.app.storage.UsageStore
+import com.maxos.app.storage.routineStore
 import com.maxos.app.ui.MainActivity
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
@@ -81,12 +84,24 @@ class MaxOsForegroundService : LifecycleService() {
 
             ACTION_CONTROL_MODE -> controlModeChanged(intent.getBooleanExtra(EXTRA_AUTONOMOUS, false))
 
+            ACTION_DUE -> due(intent.getStringExtra(EXTRA_TEXT).orEmpty(), intent.getBooleanExtra(EXTRA_ACT, false))
+
             else -> startSession()
         }
         return START_NOT_STICKY
     }
 
-    private fun startSession() {
+    private fun due(text: String, act: Boolean) {
+        val news = if (act) {
+            "It's time for something the user scheduled earlier. Say so in a few words, then do it now: $text"
+        } else {
+            "A reminder the user set is due. Tell them now: $text"
+        }
+        val s = session
+        if (s != null) s.pushUpdate(news) else startSession(news)
+    }
+
+    private fun startSession(opening: String? = null) {
         if (session != null) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             fail("Microphone permission is required")
@@ -107,7 +122,7 @@ class MaxOsForegroundService : LifecycleService() {
             client,
             key,
             LiveConfig(
-                systemInstruction = systemInstruction(settings.controlMode == ControlMode.AUTONOMOUS, memory?.notes()),
+                systemInstruction = systemInstruction(settings.controlMode == ControlMode.AUTONOMOUS, memory?.notes(), routineStore(this).all.map { it.name }),
                 functionDeclarations = ToolDeclarations.array
             ),
             lifecycleScope
@@ -125,8 +140,12 @@ class MaxOsForegroundService : LifecycleService() {
             saveUsage = usage::add,
             endSession = { mgr.endAfterGoodbye() },
             approvalRequired = { settings.approvalRequired },
-            memory = memory
+            memory = memory,
+            skills = phoneSkills(this),
+            openCamera = { openActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)) },
+            locked = { getSystemService(KeyguardManager::class.java).isDeviceLocked }
         )
+        CameraFeed.sink = live::sendImage
         mgr = SessionManager(
             backend = live,
             audio = AudioEngine(gain = { settings.voiceGain }),
@@ -136,7 +155,9 @@ class MaxOsForegroundService : LifecycleService() {
             scope = lifecycleScope,
             tools = agent,
             leadIn = { stopWake() },
+            opening = opening,
             onEnded = {
+                CameraFeed.sink = null
                 agent.shutdown()
                 unregisterNetwork()
                 leaveCallAudioMode()
@@ -156,6 +177,7 @@ class MaxOsForegroundService : LifecycleService() {
         val type = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
         return try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, n, type)
+            alive = true
             true
         } catch (e: SecurityException) {
             fail(MIC_BLOCKED)
@@ -169,6 +191,7 @@ class MaxOsForegroundService : LifecycleService() {
     private fun fail(message: String) {
         AgentStateHolder.mutable.value = AgentState(phase = AgentPhase.Error, error = message)
         stopWake()
+        alive = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -205,6 +228,7 @@ class MaxOsForegroundService : LifecycleService() {
             return
         }
         stopWake()
+        alive = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -317,6 +341,7 @@ class MaxOsForegroundService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        alive = false
         session?.stop()
         stopWake()
         super.onDestroy()
@@ -332,12 +357,22 @@ class MaxOsForegroundService : LifecycleService() {
         const val ACTION_WAKE_OFF = "com.maxos.app.WAKE_OFF"
         const val ACTION_TOGGLE_MUTE = "com.maxos.app.TOGGLE_MUTE"
         const val ACTION_ANSWER = "com.maxos.app.ANSWER"
+        const val ACTION_DUE = "com.maxos.app.DUE"
         const val ACTION_CONTROL_MODE = "com.maxos.app.CONTROL_MODE"
+        private const val EXTRA_TEXT = "text"
+        private const val EXTRA_ACT = "act"
         private const val EXTRA_ID = "id"
         private const val EXTRA_APPROVED = "approved"
         private const val EXTRA_AUTONOMOUS = "autonomous"
 
         private fun intent(ctx: Context, action: String) = Intent(ctx, MaxOsForegroundService::class.java).setAction(action)
+
+        /** True while a session runs or the wake word is listening. */
+        @Volatile
+        var alive = false
+            private set
+
+        fun dueIntent(ctx: Context, text: String, act: Boolean): Intent = intent(ctx, ACTION_DUE).putExtra(EXTRA_TEXT, text).putExtra(EXTRA_ACT, act)
 
         fun stopIntent(ctx: Context) = intent(ctx, ACTION_STOP)
 

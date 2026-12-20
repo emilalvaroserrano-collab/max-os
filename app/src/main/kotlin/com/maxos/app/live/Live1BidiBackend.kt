@@ -48,7 +48,12 @@ class Live1BidiBackend(
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             webSocket.close(1000, null)
             val fatal = code == 1007 || code == 1008
-            dropped(this, if (fatal) FatalLiveException(reason.ifBlank { "Rejected by server ($code)" }) else IOException("Closed ($code) $reason"))
+            val error = when {
+                "quota" in reason -> FatalLiveException("Your Gemini API key has no quota left right now. Try again later, or check your plan in Google AI Studio.")
+                fatal -> FatalLiveException(reason.ifBlank { "Rejected by server ($code)" })
+                else -> IOException("Closed ($code) $reason")
+            }
+            dropped(this, error)
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {

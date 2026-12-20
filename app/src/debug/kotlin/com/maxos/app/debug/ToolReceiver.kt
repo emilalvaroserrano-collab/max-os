@@ -19,8 +19,11 @@ import com.maxos.app.live.Live1BidiBackend
 import com.maxos.app.live.LiveConfig
 import com.maxos.app.live.LiveEvent
 import com.maxos.app.live.systemInstruction
+import com.maxos.app.service.phoneSkills
+import com.maxos.app.skills.openActivity
 import com.maxos.app.storage.MemoryStore
 import com.maxos.app.storage.SecureApiKeyStore
+import com.maxos.app.storage.routineStore
 import java.io.File
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
@@ -76,13 +79,15 @@ class ToolReceiver : BroadcastReceiver() {
         val live = Live1BidiBackend(
             OkHttpClient(),
             key,
-            LiveConfig(systemInstruction = systemInstruction(false, memory.notes()), functionDeclarations = ToolDeclarations.array),
+            LiveConfig(systemInstruction = systemInstruction(false, memory.notes(), routineStore(context).all.map { it.name }), functionDeclarations = ToolDeclarations.array),
             scope
         )
+        Companion.live = live
+        com.maxos.app.skills.CameraFeed.sink = live::sendImage
         val said = StringBuilder()
         val done = Channel<Unit>(Channel.UNLIMITED)
         scope.launch {
-            live.connect()
+            runCatching { live.connect() }.onFailure { return@launch Unit.also { _ -> Log.i("MaxTool", "${it.message}\nchat finished") } }
             val job = launch {
                 live.events.collect { e ->
                     when (e) {
@@ -117,6 +122,7 @@ class ToolReceiver : BroadcastReceiver() {
             }
             job.cancel()
             live.close()
+            Companion.live = null
             Log.i("MaxTool", "chat finished")
         }
     }
@@ -128,14 +134,17 @@ class ToolReceiver : BroadcastReceiver() {
         scope = scope,
         state = AgentStateHolder.mutable,
         pushUpdate = { Log.i("MaxTool", "update: $it") },
-        sendImage = { Log.i("MaxTool", "image: ${it.size} bytes") },
+        sendImage = { live?.sendImage(it) ?: Log.i("MaxTool", "image: ${it.size} bytes") },
         saveUsage = {},
         endSession = {},
-        memory = MemoryStore.open(context)
+        memory = MemoryStore.open(context),
+        skills = phoneSkills(context.applicationContext),
+        openCamera = { context.applicationContext.openActivity(Intent(context, com.maxos.app.ui.MainActivity::class.java)) }
     )
 
     private companion object {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         var tools: AgentTools? = null
+        var live: Live1BidiBackend? = null
     }
 }
