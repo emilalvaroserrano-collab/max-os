@@ -120,6 +120,11 @@ class MainActivity : ComponentActivity() {
                 if (takeCode()) codeOpen = true
             }
         }
+        LaunchedEffect(Unit) {
+            studioRequests.collect {
+                if (takeStudio()) studioOpen = true
+            }
+        }
 
         // The user comes back here from system settings, so look again each time.
         LifecycleResumeEffect(phone) {
@@ -229,7 +234,7 @@ class MainActivity : ComponentActivity() {
                     ConversationStore.open(this).clear()
                 },
                 onOpenBrowser = { browserUrl = "https://duckduckgo.com" },
-                onOpenStudio = { com.maxos.app.studio.StudioHolder.open?.invoke() ?: run { studioOpen = true } },
+                onOpenStudio = { studioOpen = true },
                 onOpenVault = { page = Page.VAULT },
                 onOpenBrains = { page = Page.BRAINS },
                 onShutdown = {
@@ -380,8 +385,13 @@ class MainActivity : ComponentActivity() {
         fun takeBrowser(): String? = pendingBrowser.also { pendingBrowser = null }
 
         @Volatile private var openStudio = false
-        fun showStudio() {
+        private val studioRequests = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+
+        /** Opens Max Studio, bringing the app forward even when a session runs behind it. */
+        fun showStudio(context: android.content.Context) {
             openStudio = true
+            studioRequests.tryEmit(Unit)
+            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         }
         fun takeStudio(): Boolean = openStudio.also { openStudio = false }
 

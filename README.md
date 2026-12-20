@@ -43,7 +43,7 @@ The spec and roadmap are in [TODO.md](TODO.md).
 | **Gmail** | Installed-app OAuth 2.0 with PKCE (no client secret). Encrypted `TokenStore`. One-time verifier/state. Redirect `com.maxos.app:/oauth2redirect`. Token refresh/retry on 401. Best-effort revocation. Attachment staging store (app-private, safe names, 8 MB/5 files). Multipart drafts. `email_send` always `Step.Ask` with recipient/subject read aloud. |
 | **Browser** | Multi-WebView `BrowserSession` (up to 5 tabs, cookie jar, auto-inject fixed `agent.js`, renderer-gone recovery, SSL cancel). Async `evaluateJavascript` bridge. Encrypted browser stores. Auto-hide address chrome. History overlay. Caption/activity chip. DuckDuckGo search. |
 | **OpenCode gateway** | Model gateway via Termux; provider keys stay in OpenCode. Non-voice roles route via `BrainRole`/`ModelRoles`/`RoleRouting`. Unknown price is paid. Model switch/quota events recorded in Ledger without secrets. |
-| **Studio** | Offline WebView renderer, JSON-only specs. 2D drawing, 3D scene building, image creation, document (doc/sheet/slides) creation/edit/export (DOCX/PDF/XLSX/PPTX/CSV). Snapshots and save/share. |
+| **Studio** | Max's own canvas, offline and JSON-only (the model never sends code). Drawings appear stroke by stroke (`studio_draw`, fix with `studio_edit`, check with `studio_look`); 3D scenes pop in and rotate under your finger (three.js bundled, GLB export); AI images reveal sketch → block-in → paint and are tagged "Made with AI"; documents, sheets (working formulas) and slides save as real DOCX, XLSX, PPTX, PDF or CSV on the phone, or to Drive as Google Docs/Sheets/Slides. Files go to Pictures, Documents or Download › Max Studio. |
 | **GameRunner** | Vision + touch in slow/turn-based games. Model perceives via `look_at_screen` and issues `tap_xy`/`swipe` actions. Progress reported as Max OS updates; user can say "stop" to cancel. |
 | **Phone control** | Accessibility service driven. Press rules (accessibility/permissions/payment/delete/account/send) from `safety_rules.json`. ConfirmationBroker security boundary: `confirm_action` passes only if user's recent transcript contains explicit yes. Approve tap holds for payments/transfers. |
 | **Safety** | SafetyGuard: block wins over hold. Rules in `res/raw/safety_rules.json`; one unit test per rule id lives in `SafetyRulesTest`. Hold for confirmation: payments/transfers/purchases; send/post in messaging/mail/social apps; delete/uninstall/reset/clear data; account & security settings; typing into password/OTP fields. |
@@ -178,6 +178,8 @@ adb shell am broadcast -n com.maxos.app/.debug.ToolReceiver \
   --es tool do_steps --es args "$(printf '{"steps":[{"tool":"open_app","args":{"name":"Settings"}},{"tool":"wait_for","args":{"text":"Settings"}}]}' | base64 | tr -d '\n')"
 adb shell am broadcast -n com.maxos.app/.debug.ToolReceiver \
   --es tool whats_happening --es args e30=
+adb shell am broadcast -n com.maxos.app/.debug.ToolReceiver \
+  --es tool studio_draw --es args "$(printf '{"elements":[{"id":"sun","type":"circle","x":800,"y":150,"r":70,"fill":"#FFC83D"}]}' | base64 | tr -d '\n')"
 adb logcat -s MaxTool
 ```
 

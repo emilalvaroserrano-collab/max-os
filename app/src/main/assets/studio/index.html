@@ -1,49 +1,16 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>
-html,body{margin:0;background:#15171B;color:#fff;font-family:sans-serif;height:100%}
-#canvas{position:absolute;inset:0;overflow:auto;padding:16px}
-svg{max-width:100%;height:auto}
-.badge{position:fixed;right:12px;top:12px;background:#0B0C0E;color:#FF8A3D;padding:6px 10px;border-radius:8px;font-size:12px}
-</style></head><body>
-<div id="canvas"></div><div class="badge" id="badge">Max Studio</div>
-<script>
-var history=[],future=[],current=null;
-function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML}
-function draw(spec){
-  current=spec;history=[];future=[];
-  var kind=spec.kind||document.getElementById('kind')||'drawing';
-  var c=document.getElementById('canvas');c.innerHTML='';
-  var badge=document.getElementById('badge');badge.textContent=kind==='image'?'Made with AI · Max Studio':'Max Studio';
-  if(kind==='drawing'){
-    var s='<svg viewBox="0 0 1000 1000" xmlns="http://www.w3.org/2000/svg"><rect width="1000" height="1000" fill="'+(spec.background||'#15171B')+'"/>';
-    (spec.elements||[]).forEach(function(e){
-      var st='fill="'+(e.fill||'none')+'" stroke="'+(e.stroke||'#FF8A3D')+'" stroke-width="'+(e.strokeWidth||3)+'"';
-      if(e.type==='rect')s+='<rect x="'+(e.x||0)+'" y="'+(e.y||0)+'" width="'+(e.w||0)+'" height="'+(e.h||0)+'" '+st+'/>';
-      else if(e.type==='circle')s+='<circle cx="'+(e.x||0)+'" cy="'+(e.y||0)+'" r="'+(e.r||0)+'" '+st+'/>';
-      else if(e.type==='line')s+='<line x1="'+(e.x||0)+'" y1="'+(e.y||0)+'" x2="'+(e.w||0)+'" y2="'+(e.h||0)+'" '+st+'/>';
-      else if(e.type==='text')s+='<text x="'+(e.x||0)+'" y="'+(e.y||0)+'" font-size="'+(e.size||30)+'" fill="'+(e.stroke||'#fff')+'">'+esc(e.text||'')+'</text>';
-      else if(e.d)s+='<path d="'+String(e.d).replace(/[<>"]/g,'')+'" '+st+'/>';
-    });
-    c.innerHTML=s+'</svg>';
-  } else if(kind==='image'){
-    c.innerHTML='<div style="text-align:center;padding:60px;color:#888">Imagining…</div>';
-  } else if(kind==='3d'){
-    c.innerHTML='<div style="text-align:center;padding:60px;color:#888">Building '+(spec.objects||[]).length+' objects…</div>';
-  } else {
-    var h='<h1>'+esc(spec.title||'Document')+'</h1>';
-    if(spec.content&&spec.content.blocks)h+=spec.content.blocks.map(function(b){return '<p>'+esc(b.text||'')+'</p>'}).join('');
-    c.innerHTML=h;
-  }
-}
-window.maxos={
-  render:function(kind,json){var s=JSON.parse(json);s.kind=kind;draw(s);return true},
-  edit:function(json){history.push(current);draw(Object.assign({},current,JSON.parse(json)));return true},
-  undo:function(){if(!history.length)return false;future.push(current);draw(history.pop());return true},
-  redo:function(){if(!future.length)return false;history.push(current);draw(future.pop());return true},
-  clear:function(){history.push(current);draw({kind:'drawing',elements:[]});return true},
-  export:function(){return true},
-  open:function(){return true}
-};
-draw({kind:'drawing',elements:[]});
-</script></body></html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src data: blob:; font-src 'self' file:">
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<div id="stage" class="stage"></div>
+<div id="badge" class="badge">Max Studio</div>
+<div id="footer" class="footer"></div>
+<script src="studio-core.js"></script>
+<script src="studio.js"></script>
+</body>
+</html>
