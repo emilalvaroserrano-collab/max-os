@@ -864,7 +864,7 @@ Priority: P0
 - [x] Verify restricted tool filtering. (BuildCapabilitiesTest)
 - [x] Verify R8 minification. (mapping files for release/restricted/staging)
 - [x] Verify ProGuard rules. (proguard-android-optimize.txt + app/proguard-rules.pro)
-- [ ] Verify release dependency configuration.
+- [x] Verify release dependency configuration. (releaseRuntimeClasspath has no test or ui-tooling artifacts; dist/dependencies-0.7.3.txt)
 - [ ] Resolve critical dependency issues.
 - [x] Verify signing configuration. (release APK, restricted APK and AAB signed CN=Max OS)
 
@@ -943,10 +943,10 @@ Priority: P0
 ## 20.2 Production Cleanup
 
 - [x] Remove unused imports. (ktlintCheck)
-- [ ] Remove unreachable code.
+- [x] Remove unreachable code. (unreferenced declarations removed; compile, ktlint and detekt clean)
 - [x] Remove obsolete dependencies. (every catalog entry referenced; androidx-test-core declared explicitly)
 - [ ] Remove duplicate implementations.
-- [ ] Remove unused assets.
+- [x] Remove unused assets. (all resources and strings are referenced; the unnamed assets are font licences that must ship)
 - [x] Remove hardcoded development endpoints. (only local gateway/sandbox 127.0.0.1 and public API hosts)
 - [x] Remove hardcoded API credentials. (grep found none)
 - [x] Remove temporary debugging code. (no TODO/FIXME/HACK; adb hooks only in debug/staging)

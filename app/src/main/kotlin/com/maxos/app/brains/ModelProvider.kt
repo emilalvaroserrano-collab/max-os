@@ -6,13 +6,6 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class Capabilities(val tools: Boolean, val vision: Boolean, val json: Boolean, val maxContext: Int = 32_000)
 
-interface ModelProvider {
-    val id: String
-    val capabilities: Capabilities
-    suspend fun chat(prompt: String, image: ByteArray? = null, model: String? = null): String
-    suspend fun health(): Boolean
-}
-
 @Serializable
 data class ModelInfo(
     val id: String,

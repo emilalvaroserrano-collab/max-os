@@ -24,7 +24,6 @@ import okhttp3.Request
 import okhttp3.Response
 
 class OAuthException(message: String, val code: String = "") : IOException(message)
-class OAuthNotConnectedException : IOException("Gmail account isn't connected. Open Settings › Connections.")
 
 /** Result of the OAuth consent step. The verifier and state are kept encrypted until the redirect returns. */
 data class AuthRequest(val url: String, val state: String, val verifier: String)

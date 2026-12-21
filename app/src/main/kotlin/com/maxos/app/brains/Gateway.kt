@@ -123,19 +123,3 @@ class GatewayRouter(
         return "approved ${approved().size}/${currentModels.size}" + if (cooling.isNotEmpty()) " · cooling ${cooling.size}" else ""
     }
 }
-
-/** Exposes one gateway-routed role as a [ModelProvider]. */
-class OpenCodeProvider(
-    private val router: GatewayRouter,
-    override val id: String,
-    private val role: BrainRole,
-    override val capabilities: Capabilities = Capabilities(
-        tools = role != BrainRole.RELAY,
-        vision = role == BrainRole.VISION,
-        json = true
-    )
-) : ModelProvider {
-    override suspend fun chat(prompt: String, image: ByteArray?, model: String?): String = router.chat(role, prompt, image?.let { Base64.getEncoder().encodeToString(it) }, model)
-
-    override suspend fun health(): Boolean = router.health()
-}

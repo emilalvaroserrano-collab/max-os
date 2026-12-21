@@ -43,5 +43,3 @@ fun VaultScreen(onBack: () -> Unit) {
 private fun Note(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
 }
-
-internal fun parseVaultCsv(csv: String) = VaultImporter.parse(csv)

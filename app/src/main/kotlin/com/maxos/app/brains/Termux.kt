@@ -142,18 +142,4 @@ object Termux {
 
     private fun pendingFlags(): Int = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
         if (Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0
-
-    /** Registers a short-lived receiver for the installer result; returns an unregister handle. */
-    fun registerInstallListener(context: Context, onDone: (Boolean) -> Unit): Closeable {
-        val receiver = object : android.content.BroadcastReceiver() {
-            override fun onReceive(c: Context?, intent: Intent?) {
-                val status = intent?.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
-                onDone(status == PackageInstaller.STATUS_SUCCESS)
-                runCatching { context.unregisterReceiver(this) }
-            }
-        }
-        val filter = android.content.IntentFilter(context.packageName + ".INSTALL_RESULT")
-        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        return Closeable { runCatching { context.unregisterReceiver(receiver) } }
-    }
 }

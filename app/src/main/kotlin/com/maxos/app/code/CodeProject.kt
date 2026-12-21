@@ -31,8 +31,6 @@ class CodeProjectStore(
         runCatching { json.decodeFromString<List<CodeProject>>(it) }.getOrNull()
     }.orEmpty()
 
-    fun byId(id: String): CodeProject? = list().firstOrNull { it.id == id }
-
     fun find(ref: String): CodeProject? {
         val clean = ref.trim()
         return list().firstOrNull { it.id.equals(clean, true) } ?: list().firstOrNull { it.name.equals(clean, true) }

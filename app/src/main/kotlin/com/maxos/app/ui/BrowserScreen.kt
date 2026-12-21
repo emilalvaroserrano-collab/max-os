@@ -236,6 +236,3 @@ fun BrowserScreen(startUrl: String, onExit: () -> Unit) {
         }
     }
 }
-
-@SuppressLint("SetJavaScriptEnabled")
-internal fun browserScript(context: android.content.Context): String = context.assets.open("browser/agent.js").bufferedReader().use { it.readText() }

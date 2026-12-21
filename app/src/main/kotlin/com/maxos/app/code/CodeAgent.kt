@@ -202,10 +202,6 @@ class CodeRunner(
         activity?.taskDone(task.id, result.status.wire)
         notify("Code task ${task.id} ${result.status.wire}: ${result.summary}")
     }
-
-    companion object {
-        fun newProjectId(): String = "p" + UUID.randomUUID().toString().take(8)
-    }
 }
 
 object CodePrompts {

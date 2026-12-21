@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.maxos.app.access.MaxOsAccessibilityService
+import com.maxos.app.access.ShizukuPower
 import com.maxos.app.core.AgentStateHolder
 import com.maxos.app.service.MaxOsForegroundService
 import com.maxos.app.storage.AgentSettings
@@ -210,6 +211,7 @@ class MainActivity : ComponentActivity() {
                 powerInputOn = powerInputOn,
                 onPowerInputChange = { on ->
                     settings.powerInput = on
+                    if (on && ShizukuPower.status() == ShizukuPower.Status.NEEDS_PERMISSION) ShizukuPower.askPermission()
                     powerInputOn = on
                 },
                 diagLowThinkingOn = diagLowThinking,
