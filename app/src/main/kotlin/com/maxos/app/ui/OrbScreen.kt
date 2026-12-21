@@ -169,7 +169,7 @@ fun OrbScreen(
             } else {
                 Text(if (state.error == null) "Tap to talk" else "Tap to try again", style = MaterialTheme.typography.bodyMedium, color = MaxColors.textSecondary)
                 if (state.error?.contains("key", ignoreCase = true) == true) OutlinedButton(onClick = onChangeKey) { Text("Change service key") }
-                if (!phoneControlOn) SetupHint(onOpenSettings)
+                if (!phoneControlOn && com.maxos.app.BuildConfig.PHONE_CONTROL) SetupHint(onOpenSettings)
                 if (!wakeWordOn) TextButton(onClick = onWakeWordOn) { Text("Turn on \"Hey Max\"") }
                 if (phoneControlOn && state.error == null) TrySaying { draft = it }
             }
@@ -214,7 +214,7 @@ fun OrbScreen(
                     BarButton(R.drawable.ic_mic_off, "Text only", false, Modifier.weight(1f), onTextOnly)
                     BarButton(if (state.muted) R.drawable.ic_mic_off else R.drawable.ic_mic, if (state.muted) "Unmute" else "Mute", state.muted, Modifier.weight(1f), onToggleMute)
                 }
-                BarButton(R.drawable.ic_camera, "Camera", false, Modifier.weight(1f), onCamera)
+                if (com.maxos.app.BuildConfig.PHONE_CONTROL) BarButton(R.drawable.ic_camera, "Camera", false, Modifier.weight(1f), onCamera)
             }
         }
     }

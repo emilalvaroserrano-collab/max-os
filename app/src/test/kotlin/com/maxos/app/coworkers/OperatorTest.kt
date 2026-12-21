@@ -33,7 +33,7 @@ class OperatorTest {
         val clock = { testScheduler.currentTime }
         val queue = ArrayDeque(replies.toList())
         broker = ConfirmationBroker(clock)
-        val op = Operator(phone, { _, _ ->
+        val op = Operator({ _, _ ->
             delay(thinkMs)
             queue.removeFirstOrNull() ?: replies.last()
         }, backgroundScope, { updates += it })
@@ -42,7 +42,71 @@ class OperatorTest {
         return op
     }
 
-    private val done = """{"action":"done","summary":"Found it."}"""
+    private val done = """{"action":"done","evidence":{"label":"row 0"}}"""
+
+    @Test fun discardsStaleTapWhenAnotherJobChangesApps() = runTest {
+        val op = operator(100, """{"action":"open_app","name":"YouTube"}""", """{"action":"tap","target":"n2"}""", done)
+        val first = async { op.run("open video app") }
+        val second = async { op.run("select a row") }
+        runCurrent()
+        val original = phone.screen
+        phone.screen = {
+            if (phone.log.isNotEmpty()) phone.pkg = "com.google.android.youtube"
+            original()
+        }
+        first.await()
+        second.await()
+        assertEquals(listOf("open YouTube"), phone.log)
+    }
+
+    @Test fun aModelSummaryOrEditableDraftCannotProveSuccess() = runTest {
+        val modelClaim = """{"action":"done","summary":"Message sent."}"""
+        assertEquals(ToolStatus.FAILED, operator(0, modelClaim).run("send").status)
+        phone.screen = { ScreenFormatter.format(UiNode(packageName = "com.example", editable = true, text = "row 0", right = 10, bottom = 10)) }
+        assertEquals("unverified_goal", operator(0, done).run("send").data!!.str("reason"))
+    }
+
+    @Test fun plannedChecksCannotBeReplacedByTheModel() = runTest {
+        operator(0, done)
+        val args = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"goal":"Enable Wi-Fi","checks":[{"label":"row 0"},{"label":"Wi-Fi","checked":true}]}"""
+        ) as kotlinx.serialization.json.JsonObject
+        val result = router.execute(ToolCall("task", "run_task", args))
+        assertEquals("unverified_goal", result.data!!.str("reason"))
+        assertTrue(phone.log.isEmpty())
+    }
+
+    @Test fun restartNeedsApprovalAndOnlyRestoresProgress() = runTest {
+        val clock = { testScheduler.currentTime }
+        val saved = com.maxos.app.storage.SavedTask("t4", "old private objective", 9, 25, revision = 2, verified = 3)
+        val prompts = mutableListOf<String>()
+        val op = Operator({ prompt, _ ->
+            prompts += prompt
+            done
+        }, backgroundScope, {}, paused = listOf(saved))
+        broker = ConfirmationBroker(clock)
+        router = ToolRouter(phone, realGuard(), broker, Ledger(clock), backgroundScope, tasks = op)
+        op.router = router
+        val held = router.execute(
+            ToolCall(
+                "resume",
+                "run_task",
+                buildJsonObject {
+                    put("goal", "Find row 0")
+                    put("replace_task_id", "t4")
+                }
+            )
+        )
+        assertEquals(ToolStatus.NEEDS_CONFIRMATION, held.status)
+        assertTrue(prompts.isEmpty())
+        broker.noteUserTranscript("yes")
+        val resumed = router.execute(ToolCall("approve", "confirm_action", held.data!!))
+        assertEquals(ToolStatus.IN_PROGRESS, resumed.status)
+        runCurrent()
+        assertTrue(prompts.single().contains("STEP 10 of 25"))
+        assertFalse(prompts.single().contains(saved.goal))
+        assertEquals(ToolStatus.DONE, op.status("t4").status)
+    }
 
     @Test fun quickTaskReturnsInline() = runTest {
         val r = operator(0, """{"action":"open_app","name":"YouTube"}""", """{"action":"go","action_name":"back"}""", done).run("x")
@@ -58,7 +122,7 @@ class OperatorTest {
         assertEquals(ToolStatus.BLOCKED, direct.status)
         advanceTimeBy(60_000)
         assertEquals(8, phone.log.size)
-        assertTrue(updates.single().contains("t1 done: Found it."))
+        assertTrue(updates.single().contains("t1 done: Verified on screen: row 0."))
         assertFalse(op.running)
     }
 
@@ -71,6 +135,22 @@ class OperatorTest {
         advanceTimeBy(60_000)
         assertEquals(before, phone.log.size)
         assertEquals(ToolStatus.CANCELLED, op.status("t1").status)
+    }
+
+    @Test fun correctionRevokesTheOldQuestionAndKeepsTheBudget() = runTest {
+        phone.pkg = "com.whatsapp"
+        val op = operator(0, """{"action":"tap","target":"Send"}""", """{"action":"ask_user","question":"Which Ana?"}""", done)
+        op.run("message Kim")
+        val id = Regex("confirmation_id=(\\w+)").find(updates.single())!!.groupValues[1]
+        val revised = op.run("message Ana", replaceId = "t1")
+        assertEquals("t1", revised.data!!.str("task_id"))
+        assertEquals("2", revised.data!!.str("revision"))
+        assertEquals("23", revised.data!!.str("remaining_steps"))
+        broker.noteUserTranscript("yes")
+        val old = router.execute(ToolCall("approve", "confirm_action", buildJsonObject { put("confirmation_id", id) }))
+        assertEquals(ToolStatus.BLOCKED, old.status)
+        assertTrue(phone.log.isEmpty())
+        op.stop(null)
     }
 
     @Test fun pausesForConfirmationThenContinues() = runTest {

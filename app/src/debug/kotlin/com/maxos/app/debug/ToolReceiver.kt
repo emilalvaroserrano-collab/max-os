@@ -99,7 +99,7 @@ class ToolReceiver : BroadcastReceiver() {
             LiveConfig(
                 voices = voice.providerVoiceIds,
                 thinkingLevel = if (AgentSettings(context).diagLowThinking) "LOW" else "MINIMAL",
-                systemInstruction = systemInstruction(voice, false, memory.notes(), routineStore(context).all.map { it.name }),
+                systemInstruction = systemInstruction(voice, com.maxos.app.storage.ControlMode.APPROVAL.instruction, memory.notes(), routineStore(context).all.map { it.name }),
                 functionDeclarations = ToolDeclarations.array
             ),
             scope
@@ -199,6 +199,7 @@ class ToolReceiver : BroadcastReceiver() {
         sendImage = { live?.sendImage(it) ?: Log.i("MaxTool", "image: ${it.size} bytes") },
         saveUsage = {},
         endSession = {},
+        controlMode = { com.maxos.app.storage.AgentSettings(context).controlMode },
         memory = MemoryStore.open(context),
         skills = phoneSkills(context.applicationContext, sendImage = { live?.sendImage(it) ?: Log.i("MaxTool", "image: ${it.size} bytes") }),
         openCamera = { context.applicationContext.openActivity(Intent(context, com.maxos.app.ui.MainActivity::class.java)) }

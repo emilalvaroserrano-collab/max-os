@@ -30,7 +30,7 @@ data class Reminder(
     val repeat: String = "none",
     val place: String? = null,
     val leaving: Boolean = false,
-    /** True if Max should do [text] rather than just say it. */
+    /** True if the user wants a prompt to start a task. */
     val act: Boolean = false
 ) {
     val time: LocalDateTime? get() = at?.let(LocalDateTime::parse)
@@ -68,7 +68,9 @@ class ReminderStore(private val load: (String) -> String?, private val save: (St
     val places: List<Place> get() = read<List<Place>>("places").orEmpty()
 
     fun add(make: (Int) -> Reminder): Reminder {
-        val r = make((all.maxOfOrNull { it.id } ?: 0) + 1)
+        val id = maxOf(load("lastReminderId")?.toIntOrNull() ?: 0, all.maxOfOrNull { it.id } ?: 0) + 1
+        save("lastReminderId", id.toString())
+        val r = make(id)
         save("reminders", Json.encodeToString(all + r))
         return r
     }
@@ -135,6 +137,15 @@ class ReminderSkill(private val store: ReminderStore, private val clock: Reminde
             if (at <= now()) return failed("That time has passed. It is now ${now().withNano(0)}.")
             Reminder(0, text, at.toString(), repeat, act = act)
         }
+        return if (act) {
+            Step.Ask("Schedule a prompt to start ${r.describe().removePrefix("[0] ")}? Tap the notification to review it when due.") { schedule(r) }
+        } else {
+            Step.Run { schedule(r) }
+        }
+    }
+
+    private fun schedule(r: Reminder): ToolResult {
+        if (r.time?.let { it <= now() } == true) return ToolResult.blocked("That time has passed.")
         val saved = store.add { r.copy(id = it) }
         try {
             clock.schedule(saved)
@@ -142,7 +153,7 @@ class ReminderSkill(private val store: ReminderStore, private val clock: Reminde
             store.replace(saved.id, null)
             throw e
         }
-        return Step.Result(ToolResult.done("Set: ${saved.describe()}.", buildJsonObject { put("id", saved.id) }))
+        return ToolResult.done("Set: ${saved.describe()}.", buildJsonObject { put("id", saved.id) })
     }
 
     private companion object {

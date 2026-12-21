@@ -43,6 +43,7 @@ private class Connection(val name: String, val use: String, val permissions: Lis
 private val CONNECTIONS = buildList {
     add(Connection("Contacts", "Find who you mean by name.", listOf(Manifest.permission.READ_CONTACTS)))
     add(Connection("Calendar", "Read your day and add events.", listOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)))
+    if (!com.maxos.app.BuildConfig.PHONE_CONTROL) return@buildList
     add(Connection("Phone calls", "\"Max, call Ana.\"", listOf(Manifest.permission.CALL_PHONE)))
     add(Connection("Text messages", "Send SMS. Max can't read your messages with this.", listOf(Manifest.permission.SEND_SMS)))
     add(Connection("Camera", "Show Max something. Only while the camera page is open.", listOf(Manifest.permission.CAMERA)))

@@ -1,7 +1,10 @@
 package com.maxos.app.browser
 
+import com.maxos.app.agent.ActionContext
+import com.maxos.app.agent.SafetyGuard
 import com.maxos.app.agent.ToolResult
 import com.maxos.app.agent.ToolStatus
+import com.maxos.app.agent.Verdict
 import com.maxos.app.agent.toStringMap
 import com.maxos.app.skills.Skill
 import com.maxos.app.skills.Step
@@ -37,6 +40,7 @@ class BrowserSkill(
     private val current: () -> BrowserEngine?,
     private val open: (String, Boolean) -> Unit,
     private val domains: List<String>,
+    private val guard: SafetyGuard,
     private val activity: com.maxos.app.core.ActivityTracker? = null,
     private val sitePrefs: SiteEnginePrefs? = null,
     private val history: BrowserHistoryStore? = null,
@@ -80,24 +84,22 @@ class BrowserSkill(
             return Step.Result(ToolResult.done("Opened the page. Call web_read first."))
         }
         val engine = current() ?: return failed("Max Browser isn't open. Call web_open first.")
-        if (tool != "web_look" && BrowserRouter.isSensitive(engine.url, domains)) {
+        if (BrowserRouter.isSensitive(engine.url, domains)) {
             return Step.Result(ToolResult.blocked("This is a private site. Max won't read or act on it."))
         }
         return when (tool) {
             "web_read" -> Step.Result(read(engine))
 
-            "web_click" -> guarded(engine, a["id"] ?: return failed("Missing id.")) { engine.click(it) }
+            "web_click" -> {
+                val id = a["id"] ?: return failed("Missing id.")
+                guarded(engine, tool, listOf(id), false) { ok(engine.click(id), "Acted on $id.") }
+            }
 
             "web_type" -> {
                 val id = a["id"] ?: return failed("Missing id.")
                 val text = a["text"] ?: return failed("Missing text.")
                 val submit = a["submit"].toBoolean()
-                val label = engine.digest()?.find(id)?.label.orEmpty()
-                if (submit) {
-                    Step.Ask("Send \"$text\" on ${label.ifBlank { id }}?") { type(engine, id, text, true) }
-                } else {
-                    guarded(engine, id) { engine.type(id, text, false) }
-                }
+                guarded(engine, tool, listOf(id), submit) { type(engine, id, text, submit) }
             }
 
             "web_fill" -> {
@@ -109,11 +111,7 @@ class BrowserSkill(
                 }
                 if (fields.isEmpty()) return failed("Missing fields.")
                 val submit = a["submit"].toBoolean()
-                if (submit) {
-                    Step.Ask("Send this form (${fields.size} fields)?") { fill(engine, fields, true) }
-                } else {
-                    Step.Run { fill(engine, fields, false) }
-                }
+                guarded(engine, tool, fields.map { it.first }, submit) { fill(engine, fields, submit) }
             }
 
             "web_scroll" -> Step.Run {
@@ -128,7 +126,10 @@ class BrowserSkill(
             )
 
             "web_look" -> Step.Run {
+                val page = engine.digest() ?: return@Run ToolResult.blocked("The page cannot be checked.")
+                if (privatePage(page)) return@Run ToolResult.blocked("Private web page.")
                 val shot = engine.screenshot()
+                if (engine !== current() || engine.digest() != page) return@Run ToolResult.blocked("The page changed during capture.")
                 if (shot == null) {
                     ToolResult.failed("No screenshot available.")
                 } else {
@@ -183,10 +184,36 @@ class BrowserSkill(
         )
     }
 
-    private suspend fun guarded(e: BrowserEngine, id: String, act: suspend (String) -> Boolean) = if (e.digest()?.find(id) == null) {
-        failed("Element $id is not on the page. Call web_read.")
-    } else {
-        Step.Run { ok(act(id), "Acted on $id.") }
+    private fun privatePage(page: PageDigest) = BrowserRouter.isSensitive(page.url, domains) ||
+        BrowserRouter.needsGoogleEngine(page.url, page.text) || page.elements.any { it.type.equals("password", true) }
+
+    private suspend fun guarded(
+        engine: BrowserEngine,
+        tool: String,
+        ids: List<String>,
+        submit: Boolean,
+        act: suspend () -> ToolResult
+    ): Step {
+        val page = engine.digest() ?: return failed("Read the page first.")
+        if (privatePage(page)) return Step.Result(ToolResult.blocked("Private web page."))
+        val targets = ids.map { id ->
+            page.elements.singleOrNull { !it.hidden && it.id == id } ?: return failed("Missing or ambiguous web control. Read the page again.")
+        }
+        val label = targets.joinToString(" ") { it.label }
+        val context = if (submit) "$label ${page.elements.joinToString(" ") { it.label }}" else label
+        val verdict = guard.check(ActionContext(tool, null, context, submit = submit))
+        val verified: suspend () -> ToolResult = {
+            if (current() !== engine || engine.url != page.url || engine.digest() != page) {
+                ToolResult.blocked("The page changed. Review it and ask again.")
+            } else {
+                act()
+            }
+        }
+        return when (verdict) {
+            is Verdict.Block -> Step.Result(ToolResult.blocked(verdict.message))
+            is Verdict.Hold -> Step.Ask("${verdict.message} Continue on ${BrowserRouter.hostOf(page.url)}?", verdict.approveTap, verified)
+            Verdict.Allow -> if (submit) Step.Ask("Submit this form on ${BrowserRouter.hostOf(page.url)}?", run = verified) else Step.Run(verified)
+        }
     }
 
     private suspend fun type(e: BrowserEngine, id: String, text: String, submit: Boolean) = ok(e.type(id, text, submit), "Typed into $id.")

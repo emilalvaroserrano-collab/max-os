@@ -1,20 +1,23 @@
 package com.maxos.app.access
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.view.Display
 import androidx.annotation.RequiresApi
 import androidx.core.graphics.scale
+import com.maxos.app.agent.SensitiveFields
 import com.maxos.app.coworkers.UiNode
 import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 sealed interface Shot {
     /** [ocr] is the on-device OCR text of the same frame (empty when OCR found nothing or failed). */
@@ -27,7 +30,7 @@ fun snapshotRefusal(packageName: String?, nodes: Collection<UiNode>, ownPackage:
     packageName == null -> "This screen is protected; I can't look at it."
     packageName == ownPackage -> "I don't take screenshots of Max OS itself."
     SensitiveApps.isSensitive(packageName) -> "I don't look at banking, wallet or health apps."
-    nodes.any { it.password } -> "There's a password field on screen, so I won't take a screenshot."
+    nodes.any { it.password || (it.editable && SensitiveFields.matches(it.hint, it.viewId, it.desc)) } -> "There's a private field on screen, so I won't take a screenshot."
     else -> null
 }
 
@@ -41,21 +44,33 @@ class ScreenSnapshot(private val service: AccessibilityService, private val cont
 
     private suspend fun takeFrame(): Shot {
         if (Build.VERSION.SDK_INT < 30) return Shot.Refused("Screenshots need Android 11 or newer.", false)
+        val lock = service.getSystemService(KeyguardManager::class.java)
+        if (lock.isDeviceLocked) return Shot.Refused("Unlock the phone first.", true)
         val read = controller.peekScreen()
+        if (read.secure || (read.window != null && read.window.displayId != Display.DEFAULT_DISPLAY)) {
+            return Shot.Refused("Screen capture is unavailable on this display.", true)
+        }
         snapshotRefusal(read.packageName, read.index.values, service.packageName)?.let { return Shot.Refused(it, true) }
-        // The ghost finger is not part of what the user's screen actually shows (A3).
-        controller.setTrailVisible(false)
-        return try {
-            val frame = capture()
+        suspend fun stillVisible(): Boolean {
             val current = controller.peekScreen()
-            if (current.secure || current.packageName != read.packageName || snapshotRefusal(current.packageName, current.index.values, service.packageName) != null) {
-                Shot.Refused("The screen changed or became private.", true)
-            } else {
-                frame
-            }
+            return !lock.isDeviceLocked && !current.secure && current.packageName == read.packageName &&
+                current.window == read.window && snapshotRefusal(current.packageName, current.index.values, service.packageName) == null
+        }
+        controller.setTrailVisible(false)
+        val frame = try {
+            capture()
         } finally {
             controller.setTrailVisible(true)
         }
+        if (frame !is Shot.Taken) return frame
+        val unsafe = Shot.Refused("The screen changed or became private.", true)
+        if (!stillVisible()) return unsafe
+        val ocr = withContext(Dispatchers.Default) {
+            val image = BitmapFactory.decodeByteArray(frame.jpeg, 0, frame.jpeg.size) ?: return@withContext ""
+            runCatching { ScreenOcr.text(image) }.getOrDefault("")
+        }
+        if (!stillVisible()) return unsafe
+        return Shot.Taken(frame.jpeg, frame.width, frame.height, ocr)
     }
 
     @RequiresApi(30)
@@ -74,8 +89,7 @@ class ScreenSnapshot(private val service: AccessibilityService, private val cont
                             controller.shotScale = full.width.toFloat() / small.width
                             val out = ByteArrayOutputStream()
                             small.compress(Bitmap.CompressFormat.JPEG, 80, out)
-                            val ocr = runCatching { runBlocking { ScreenOcr.text(small) } }.getOrDefault("")
-                            Shot.Taken(out.toByteArray(), small.width, small.height, ocr)
+                            Shot.Taken(out.toByteArray(), small.width, small.height)
                         }
                     }.getOrElse { Shot.Refused("The screenshot failed.", false) }
                     if (cont.isActive) cont.resume(shot)

@@ -44,7 +44,7 @@ class WatchSkill(
         if ((source == "screen" && state.value.screenShare) || (source == "camera" && state.value.camera)) {
             return Step.Result(ToolResult.done("Already sharing the $source."))
         }
-        return Step.Ask("Share your $source with Max for up to five minutes?", always = true) {
+        return Step.Ask("Share your $source with Max for up to five minutes?") {
             start(source).result
         }
     }
@@ -107,6 +107,10 @@ class WatchSkill(
             when (val s = shoot()) {
                 is Shot.Taken -> {
                     currentCoroutineContext().ensureActive()
+                    if (!state.value.screenShare || !canSeeScreen()) {
+                        state.update { it.copy(screenShare = false) }
+                        return
+                    }
                     hidden = false
                     val now = s.jpeg.contentHashCode()
                     if (now != last) send(s.jpeg)

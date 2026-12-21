@@ -31,7 +31,7 @@ class VoiceTest {
         assertEquals(expected.keys, Voice.entries.map { it.displayName }.toSet())
         Voice.entries.forEach { v ->
             val (id, persona) = expected.getValue(v.displayName)
-            val text = systemInstruction(v, false, "Max notes:\n[1] Kim is my wife")
+            val text = systemInstruction(v, com.maxos.app.storage.ControlMode.APPROVAL.instruction, "Max notes:\n[1] Kim is my wife")
             val setup = WireCodec.setup(LiveConfig(voices = v.providerVoiceIds, systemInstruction = text, functionDeclarations = JsonArray(emptyList())), null)
             assertTrue(setup, "\"voiceName\":\"$id\"" in setup)
             assertTrue(text.startsWith("You are ${v.displayName}, the voice of Max OS"))

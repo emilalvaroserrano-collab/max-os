@@ -43,7 +43,7 @@ data class MailBody(
     val labels: List<String> = emptyList()
 )
 
-data class DraftPreview(val id: String, val to: String, val cc: String, val subject: String, val body: String, val threadId: String = "")
+data class DraftPreview(val id: String, val to: String, val cc: String, val subject: String, val body: String, val threadId: String = "", val revision: String, val bcc: String)
 
 class OutgoingAttachment(val name: String, val mimeType: String, val data: ByteArray)
 
@@ -166,22 +166,26 @@ class GmailClient(
         val root = get("/drafts/${safeId(id)}?format=full")
         val message = root["message"] as? JsonObject ?: JsonObject(emptyMap())
         val payload = message["payload"] as? JsonObject
-        val headers = payload?.get("headers")?.jsonArray.orEmpty().associate { h ->
-            val o = h as? JsonObject ?: return@associate "" to ""
-            (o["name"]?.jsonPrimitive?.content.orEmpty()) to (o["value"]?.jsonPrimitive?.content.orEmpty())
-        }
+        val headers = payload?.get("headers")?.jsonArray.orEmpty().mapNotNull { it as? JsonObject }
+        fun header(name: String) = headers.filter { it["name"]?.jsonPrimitive?.content.equals(name, true) }
+            .joinToString(", ") { it["value"]?.jsonPrimitive?.content.orEmpty() }
         return DraftPreview(
             id = root["id"]?.jsonPrimitive?.content ?: id,
-            to = headers["To"].orEmpty().take(300),
-            cc = headers["Cc"].orEmpty().take(300),
-            subject = headers["Subject"].orEmpty().take(240),
-            body = findText(payload).take(4_000),
+            to = header("To"),
+            cc = header("Cc"),
+            bcc = header("Bcc"),
+            subject = header("Subject"),
+            body = hideCodes(findText(payload).take(4_000)),
+            revision = message["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             threadId = (message["threadId"] ?: root["threadId"])?.jsonPrimitive?.contentOrNull.orEmpty()
         )
     }
 
-    suspend fun send(draftId: String) {
-        request("POST", "/drafts/${safeId(draftId)}/send", "{}")
+    /** The draft id is stable across edits. Its underlying message id changes. */
+    suspend fun send(draftId: String): String {
+        val payload = kotlinx.serialization.json.buildJsonObject { put("id", safeId(draftId)) }
+        val sent = request("POST", "/drafts/send", payload.toString())
+        return sent["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: ioFail("Missing send receipt.")
     }
 
     private fun encodeMessage(
@@ -261,7 +265,7 @@ class GmailClient(
             .header("Authorization", "Bearer $bearer")
             .method(method, body?.toRequestBody("application/json".toMediaType()))
             .build()
-        return client.newBuilder().readTimeout(Duration.ZERO).build().newCall(req).awaitHttp()
+        return client.newBuilder().retryOnConnectionFailure(method == "GET").readTimeout(Duration.ofSeconds(12)).build().newCall(req).awaitHttp()
     }
 
     private fun findText(n: JsonObject?): String {

@@ -10,8 +10,8 @@ data class Fact(val id: Int, val text: String)
 data class Turn(val user: Boolean, val text: String)
 
 /**
- * Max notes: short facts the user asked to keep, stored only on this phone. The words of the current
- * conversation are kept in memory only, to recover from a lost connection. [load] and [save] hold one string per key.
+ * Max notes are facts the user asked to keep. This store's talk buffer is in memory.
+ * ConversationStore separately persists eligible turns for short-term recall.
  */
 class MemoryStore(
     private val load: (String) -> String?,

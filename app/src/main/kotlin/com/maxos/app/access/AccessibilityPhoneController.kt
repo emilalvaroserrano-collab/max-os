@@ -17,10 +17,12 @@ import com.maxos.app.core.DiagLog
 import com.maxos.app.coworkers.FieldFinder
 import com.maxos.app.coworkers.FieldKind
 import com.maxos.app.coworkers.Resolution
+import com.maxos.app.coworkers.ScreenContext
 import com.maxos.app.coworkers.ScreenFormatter
 import com.maxos.app.coworkers.ScreenRead
 import com.maxos.app.coworkers.SettleWatcher
 import com.maxos.app.coworkers.UiNode
+import com.maxos.app.coworkers.WindowContext
 import com.maxos.app.overlay.ActionTrail
 import com.maxos.app.overlay.NoTrail
 import com.maxos.app.overlay.OrbOverlay
@@ -95,7 +97,7 @@ class AccessibilityPhoneController(
 
             SensitiveApps.isSensitive(root.packageName) -> ScreenRead.SECURE.copy(packageName = root.packageName)
 
-            else -> ScreenFormatter.format(root, interactiveOnly = interactiveOnly)
+            else -> ScreenFormatter.format(root, interactiveOnly = interactiveOnly).copy(window = windowContext(root))
         }
         val pkg = read.packageName ?: return@withContext read
         if (read.secure || interactiveOnly || pkg == service.packageName) return@withContext read
@@ -103,6 +105,16 @@ class AccessibilityPhoneController(
         val activity = (service as? MaxOsAccessibilityService)?.currentActivity?.takeIf { it.first == pkg }?.second.orEmpty()
         val hash = maps.recordScreen(pkg, version, read, activity) ?: return@withContext read
         read.copy(mapId = hash, navigationHint = maps.hint(pkg, hash))
+    }
+
+    @Suppress("DEPRECATION")
+    private fun windowContext(root: UiNode): WindowContext {
+        val node = root.handle as AccessibilityNodeInfo
+        val display = service.getSystemService(android.view.WindowManager::class.java).defaultDisplay
+        val id = if (Build.VERSION.SDK_INT >= 33) node.window?.displayId ?: display.displayId else display.displayId
+        val size = bounds()
+        val keyboard = service.windows.orEmpty().any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        return WindowContext(node.windowId, id, display.rotation, size.width(), size.height(), keyboard)
     }
 
     /** Ids come from the last read; visible text is looked up on the current screen. */
@@ -224,13 +236,22 @@ class AccessibilityPhoneController(
         else -> ActionOutcome(false, "\"$target\" isn't on the screen now. Call read_screen again.")
     }
 
+    /** The trail animation suspends. Its destination may no longer be safe when it ends. */
+    private suspend fun reachCurrent(at: Pt, outline: Box?): Boolean {
+        val before = ScreenContext(peekScreen())
+        trail.reach(at, outline)
+        return before.matches(peekScreen())
+    }
+
+    private fun changed() = ActionOutcome(false, "The screen changed before the gesture. Read the current screen.")
+
     override suspend fun tap(target: String, long: Boolean): ActionOutcome {
         val r = find(target)
         if (r !is Resolution.Found) return notFound(target, r)
         val node = r.node.handle as? AccessibilityNodeInfo ?: return notFound(target, Resolution.NotFound)
         val name = r.node.label.ifEmpty { r.id }
         val at = center(node)
-        trail.reach(at, boxOf(node))
+        if (!reachCurrent(at, boxOf(node)) || !node.refresh() || center(node) != at) return changed()
         val ok = click(node, long)
         if (ok) trail.press(at, if (long) LONG_MS else 0)
         return if (ok) after("Tapped \"$name\".") else ActionOutcome(false, "The tap on \"$name\" didn't go through.")
@@ -281,7 +302,7 @@ class AccessibilityPhoneController(
 
     override suspend fun tapXy(x: Int, y: Int): ActionOutcome {
         val at = Pt(x * shotScale, y * shotScale)
-        trail.reach(at, Box(at.x - 24f, at.y - 24f, at.x + 24f, at.y + 24f))
+        if (!reachCurrent(at, Box(at.x - 24f, at.y - 24f, at.x + 24f, at.y + 24f))) return changed()
         return if (press(at, TAP_MS)) {
             trail.press(at)
             after("Tapped the spot.")
@@ -297,7 +318,7 @@ class AccessibilityPhoneController(
     private suspend fun touch(target: String, done: String, act: suspend (Pt) -> Boolean): ActionOutcome {
         val (spot, problem) = spot(target)
         if (spot == null) return problem ?: notFound(target, Resolution.NotFound)
-        trail.reach(spot.at, spot.box)
+        if (!reachCurrent(spot.at, spot.box)) return changed()
         val ok = act(spot.at)
         DiagLog.log { "touch: GESTURE=$ok" }
         if (!ok) return ActionOutcome(false, "Android cancelled the touch. Try again.")
@@ -318,7 +339,7 @@ class AccessibilityPhoneController(
         if (a == null) return problemA ?: notFound(from, Resolution.NotFound)
         val (b, problemB) = spot(to)
         if (b == null) return problemB ?: notFound(to, Resolution.NotFound)
-        trail.reach(a.at, a.box)
+        if (!reachCurrent(a.at, a.box)) return changed()
         val before = layout(readScreen(false))
         val ok = coroutineScope {
             launch { trail.stroke(TrailMath.curve(a.at, b.at), ms) }
@@ -335,7 +356,7 @@ class AccessibilityPhoneController(
         val screen = screenBox()
         val (spot, problem) = if (target == null) Pair(Spot(Pt(screen.right / 2, screen.bottom / 2), null), null) else spot(target)
         if (spot == null) return problem ?: ActionOutcome(false, "Nothing to pinch.")
-        trail.reach(spot.at, spot.box)
+        if (!reachCurrent(spot.at, spot.box)) return changed()
         val ok = gestures.move(Strokes.pinch(direction, spot.at, minOf(screen.right, screen.bottom)), PINCH_MS)
         DiagLog.log { "pinch $direction: ok=$ok" }
         if (ok) trail.press(spot.at)
@@ -346,7 +367,7 @@ class AccessibilityPhoneController(
         if (points.size !in 2..MAX_POINTS) return ActionOutcome(false, "A drawing needs between 2 and $MAX_POINTS points.")
         val screenPts = points.map { Pt(it.x * shotScale, it.y * shotScale) }
         val ms = durationMs.coerceIn(50, DRAW_MAX_MS)
-        trail.reach(screenPts.first(), null)
+        if (!reachCurrent(screenPts.first(), null)) return changed()
         val ok = coroutineScope {
             launch { trail.stroke(screenPts, ms) }
             gestures.path(screenPts, ms)
