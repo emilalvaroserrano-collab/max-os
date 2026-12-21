@@ -73,6 +73,9 @@ import kotlinx.coroutines.withContext
 /** The unlocked session lives in memory only: an app restart, Lock, or 15 minutes locks the page again. */
 private object ObserverUi {
     @Volatile var session: ObserverSession? = null
+
+    /** Code accepted, waiting for the screen lock. Kept here so a rotation during the prompt doesn't lose it. */
+    @Volatile var pending: ObserverSession? = null
 }
 
 /** Settings › MAX Capability Observer. Locked by default; every read goes through the session check. */
@@ -106,10 +109,9 @@ private fun LockedPanel(access: ObserverAccess, onCancel: () -> Unit, onUnlocked
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var pending by remember { mutableStateOf<ObserverSession?>(null) }
     val credential = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val unlocked = pending
-        pending = null
+        val unlocked = ObserverUi.pending
+        ObserverUi.pending = null
         if (result.resultCode == Activity.RESULT_OK && unlocked != null) {
             onUnlocked(unlocked)
         } else {
@@ -123,7 +125,7 @@ private fun LockedPanel(access: ObserverAccess, onCancel: () -> Unit, onUnlocked
         if (ask == null) {
             onUnlocked(session)
         } else {
-            pending = session
+            ObserverUi.pending = session
             credential.launch(ask)
         }
     }

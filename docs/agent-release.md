@@ -97,17 +97,21 @@ tap.
   does not become a target or appear in captured content.
 - Live captions are optional and toggled from the orb bar (on by default; the toggle is kept
   across configuration changes). Captions show streamed user and MAX transcript fragments and
-  split into short rows on pauses or word limits. A persisted caption preference and
-  automatic caption dismissal remain open items in TODO.md.
+  split into short rows on pauses or word limits. The toggle is saved, and captions clear
+  themselves 8 seconds after MAX goes quiet (typed conversations keep their text).
+- The orb snaps to the nearer side, remembers where it was left and shows its state: listening,
+  thinking, speaking, acting, paused, disconnected or error.
 
 ## Observer diagnostics
 
 The Capability Observer lives under Settings › Developer and is locked by default.
 
 - Unlock uses a short-lived code gate (UI gate only, not strong authentication), PBKDF2-SHA256
-  storage, attempt limiting and automatic relocking after 15 minutes or app restart.
+  storage, attempt limiting and automatic relocking after 15 minutes or app restart. Where the
+  phone has a screen lock, it is asked for after the code.
 - While unlocked it can show recorded capability gaps, failed tool calls, slow paths and
-  suggested TODOs. The observer runs asynchronously and never delays or changes the agent.
+  suggested TODOs, plus a redacted activity log and failed operations since the app started.
+  The observer runs asynchronously and never delays or changes the agent.
 - History is stored locally in SQLite (`CapabilityDb`) with redacted evidence, timestamps and
   task IDs. Retention is configurable (7/30/90 days or keep all, default 30 days) and pruning
   runs on open.
