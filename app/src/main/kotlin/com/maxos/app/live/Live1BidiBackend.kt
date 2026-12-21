@@ -88,7 +88,7 @@ class Live1BidiBackend(
     @Volatile private var handle: String? = config.resumeHandle
 
     /** The latest resumption handle, for the conversation store (A7). */
-    val resumptionHandle: String? get() = handle
+    override val resumptionHandle: String? get() = handle
 
     @Volatile private var closed = false
 

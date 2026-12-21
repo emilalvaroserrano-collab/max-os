@@ -12,6 +12,7 @@ import com.maxos.app.coworkers.OperatorBrain
 import com.maxos.app.live.SessionTools
 import com.maxos.app.observer.CapabilityLedger
 import com.maxos.app.observer.CapabilityObserver
+import com.maxos.app.observer.GapSignals
 import com.maxos.app.observer.ObserverStatus
 import com.maxos.app.skills.Skill
 import com.maxos.app.skills.TeachRecorder
@@ -56,7 +57,9 @@ class AgentTools(
     /** The Capability Observer's backlog; null leaves the observer off (tests, debug driver). */
     observerLedger: CapabilityLedger? = null,
     observerModel: () -> Boolean = { true },
-    onObserverStatus: (ObserverStatus) -> Unit = {}
+    onObserverStatus: (ObserverStatus) -> Unit = {},
+    /** The model that sorts capability gaps; the Operator's unless the user chose another. */
+    observerBrain: OperatorBrain = brain
 ) : SessionTools {
     private val broker = ConfirmationBroker(clock)
     private val ledger = Ledger(clock, sink = ActivityLog.shared::add)
@@ -67,7 +70,7 @@ class AgentTools(
     private val observer = observerLedger?.let { l ->
         CapabilityObserver(
             ledger = l,
-            classify = { prompt -> brain.decide(prompt, null) },
+            classify = { prompt -> observerBrain.decide(prompt, null) },
             useModel = observerModel,
             conversationId = java.util.UUID.randomUUID().toString(),
             paused = { locked() || activity.state.value.privateScreen },
@@ -252,6 +255,7 @@ class AgentTools(
     /** Gateway model switches and quota events, kept in the ledger without prompts or keys. */
     fun recordBrainEvent(kind: String, detail: String) {
         ledger.event(kind, detail)
+        if (kind == "failed") observer?.update(GapSignals.MODEL_UPDATE + detail)
         DiagLog.log { "brain $kind ${DiagLog.mask(detail)}" }
     }
 

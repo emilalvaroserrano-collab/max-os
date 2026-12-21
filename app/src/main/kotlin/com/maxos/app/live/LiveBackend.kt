@@ -36,6 +36,9 @@ interface LiveBackend {
     fun sendImage(jpeg: ByteArray)
     fun sendToolResponse(id: String, name: String, response: JsonObject)
 
+    /** A handle that lets a later session pick up this one, for backends that keep context on the server. */
+    val resumptionHandle: String? get() = null
+
     /** Network came back: retry immediately instead of waiting out the backoff. */
     fun retryNow() = Unit
     fun close()

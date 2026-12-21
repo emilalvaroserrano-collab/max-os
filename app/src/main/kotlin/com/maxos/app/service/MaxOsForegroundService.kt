@@ -41,18 +41,28 @@ import com.maxos.app.coworkers.GeminiTextBrain
 import com.maxos.app.live.Live1BidiBackend
 import com.maxos.app.live.LiveBackend
 import com.maxos.app.live.LiveConfig
+import com.maxos.app.live.RealtimeBackend
+import com.maxos.app.live.RealtimeConfig
 import com.maxos.app.live.SessionManager
 import com.maxos.app.live.systemInstruction
 import com.maxos.app.observer.ObserverHub
+import com.maxos.app.providers.ModelRouter
+import com.maxos.app.providers.OkHttpTransport
+import com.maxos.app.providers.Protocol
+import com.maxos.app.providers.ProviderSettings
+import com.maxos.app.providers.Providers
+import com.maxos.app.providers.Role
+import com.maxos.app.providers.RoutedBrain
 import com.maxos.app.skills.CameraFeed
 import com.maxos.app.skills.openActivity
 import com.maxos.app.storage.AgentSettings
 import com.maxos.app.storage.ConversationStore
 import com.maxos.app.storage.MemoryStore
-import com.maxos.app.storage.SecureApiKeyStore
 import com.maxos.app.storage.SpendingCap
+import com.maxos.app.storage.ThinkingStyle
 import com.maxos.app.storage.UsageStore
 import com.maxos.app.storage.routineStore
+import com.maxos.app.studio.GeminiImageMaker
 import com.maxos.app.ui.MainActivity
 import com.maxos.app.voice.Voice
 import com.maxos.app.voice.VoiceStore
@@ -162,7 +172,12 @@ class MaxOsForegroundService : LifecycleService() {
         if (textOnly) stopWake()
         val notice = if (textOnly) textNotification() else buildNotification(voice)
         if (!goForeground(notice, textOnly)) return
-        val key = SecureApiKeyStore(this).get() ?: return fail("No service key saved")
+        val providers = ProviderSettings.open(this)
+        val voiceProvider = requireNotNull(Providers.find(providers.voiceProvider))
+        if (!providers.usable(voiceProvider)) return fail("No service key saved")
+        if (providers.privateOnly && !providers.isPrivate(voiceProvider)) {
+            return fail("Private-only mode is on. Choose a private voice model in AI Providers, or turn the mode off.")
+        }
         VoiceStore.inSession.value = voice
         if (!textOnly) enterCallAudioMode()
         // Memories are personal: leave them out while the phone is locked, when anyone could be asking.
@@ -177,34 +192,57 @@ class MaxOsForegroundService : LifecycleService() {
         val now = System.currentTimeMillis()
         val conversation = if (memory == null || textOnly) null else ConversationStore.open(this).also { it.applyAutoClear(settings.autoClearDays, now) }
         val resumeHandle = conversation?.handleValid(now)
-        val live = Live1BidiBackend(
-            client,
-            key,
-            LiveConfig(
-                voices = voice.providerVoiceIds,
-                // The debug switch for LOW thinking; the live voice stays at minimal by design.
-                thinkingLevel = if (settings.diagLowThinking) "LOW" else "MINIMAL",
-                systemInstruction = systemInstruction(
-                    voice,
-                    if (com.maxos.app.BuildConfig.PHONE_CONTROL) settings.controlMode.instruction else "Use only declared connectors and Studio. Phone control is unavailable. Hand other actions to the user.",
-                    memory?.notes(),
-                    if (memory == null) emptyList() else routineStore(this).all.map { it.name },
-                    preferences = memory?.instructions
-                ),
-                functionDeclarations = BuildCapabilities.declarations(),
-                resumeHandle = resumeHandle
-            ),
-            lifecycleScope,
-            fallbackContext = { if (keyguard.isDeviceLocked) null else conversation?.resumeBlock() }
+        val instruction = systemInstruction(
+            voice,
+            if (com.maxos.app.BuildConfig.PHONE_CONTROL) settings.controlMode.instruction else "Use only declared connectors and Studio. Phone control is unavailable. Hand other actions to the user.",
+            memory?.notes(),
+            if (memory == null) emptyList() else routineStore(this).all.map { it.name },
+            preferences = memory?.instructions
         )
+        val recap = { if (keyguard.isDeviceLocked) null else conversation?.resumeBlock() }
+        val live: LiveBackend = if (voiceProvider.protocol == Protocol.GEMINI) {
+            Live1BidiBackend(
+                client,
+                providers.key(voiceProvider.id).orEmpty(),
+                LiveConfig(
+                    voices = voice.providerVoiceIds,
+                    // The debug switch for LOW thinking; the live voice stays at minimal by design.
+                    thinkingLevel = if (settings.diagLowThinking) "LOW" else "MINIMAL",
+                    systemInstruction = instruction,
+                    functionDeclarations = BuildCapabilities.declarations(),
+                    resumeHandle = resumeHandle
+                ).let { c -> providers.voiceModel?.let { c.copy(model = "models/$it") } ?: c },
+                lifecycleScope,
+                fallbackContext = recap
+            )
+        } else {
+            val realtime = RealtimeConfig(
+                providers.baseUrl(voiceProvider),
+                providers.key(voiceProvider.id),
+                providers.voiceModel ?: DEFAULT_REALTIME_MODEL,
+                voice.realtimeVoiceId,
+                instruction,
+                BuildCapabilities.declarations()
+            )
+            RealtimeBackend(client, realtime, lifecycleScope, fallbackContext = recap)
+        }
         val usage = UsageStore(this)
         lateinit var mgr: SessionManager
         var manager: SessionManager? = null
         var agentRef: AgentTools? = null
-        val brain = GeminiTextBrain(client, key, style = { settings.thinkingStyle })
+        val models = ModelRouter(
+            providers,
+            OkHttpTransport(client),
+            onEvent = { kind, detail -> agentRef?.recordBrainEvent(kind, detail) },
+            onSpend = { usd -> cap.add((usd * GeminiImageMaker.PHP_PER_USD).toFloat()) }
+        )
+        val builtIn = providers.key(Providers.GEMINI)?.let { GeminiTextBrain(client, it, style = { settings.thinkingStyle }) }
+        fun brainFor(role: Role) = RoutedBrain(models, role, builtIn, deep = { settings.thinkingStyle == ThinkingStyle.DEEP })
+        val coding = brainFor(Role.CODING)
         val agent = AgentTools(
             guard = SafetyGuard.fromJson(resources.openRawResource(R.raw.safety_rules).bufferedReader().use { it.readText() }),
-            brain = brain,
+            brain = brainFor(Role.OPERATOR),
+            observerBrain = brainFor(Role.OBSERVER),
             clock = SystemClock::elapsedRealtime,
             scope = lifecycleScope,
             state = AgentStateHolder.mutable,
@@ -229,7 +267,7 @@ class MaxOsForegroundService : LifecycleService() {
             skills = phoneSkills(
                 this,
                 scope = lifecycleScope,
-                coding = { prompt -> brain.decide(prompt, null) },
+                coding = { prompt -> coding.decide(prompt, null) },
                 update = { text -> manager?.pushUpdate(text) },
                 sendImage = live::sendImage,
                 cap = cap
@@ -330,7 +368,7 @@ class MaxOsForegroundService : LifecycleService() {
     /** Between sessions: listen for the wake word if the user wants that, otherwise shut down. */
     private fun waitOrStop() {
         val micOk = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (settings.wakeWord && micOk && SecureApiKeyStore(this).get() != null && goForeground(buildWaitingNotification())) {
+        if (settings.wakeWord && micOk && ProviderSettings.open(this).voiceReady() && goForeground(buildWaitingNotification())) {
             if (wake == null) wake = WakeListener(assets) { ContextCompat.getMainExecutor(this).execute(::onWake) }
             return
         }
@@ -452,6 +490,7 @@ class MaxOsForegroundService : LifecycleService() {
     }
 
     companion object {
+        private const val DEFAULT_REALTIME_MODEL = "gpt-realtime-2.1"
         private const val MIC_BLOCKED = "Android blocked the microphone from the background. Open Max OS and tap the orb there."
         private const val CHANNEL_ID = "session"
         private const val NOTIFICATION_ID = 1

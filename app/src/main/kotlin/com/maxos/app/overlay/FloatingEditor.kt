@@ -21,9 +21,9 @@ import android.widget.TextView
 import com.maxos.app.core.AgentState
 import com.maxos.app.core.AgentStateHolder
 import com.maxos.app.live.SessionManager
+import com.maxos.app.providers.ProviderSettings
 import com.maxos.app.service.MaxOsForegroundService
 import com.maxos.app.storage.AgentSettings
-import com.maxos.app.storage.SecureApiKeyStore
 
 /** Only this temporary window takes keyboard focus. Removing it restores the underlying app. */
 class FloatingEditor(private val context: Context) {
@@ -48,7 +48,7 @@ class FloatingEditor(private val context: Context) {
     @SuppressLint("SetTextI18n")
     fun open(state: AgentState) {
         if (panel != null || locked() || (state.active && !state.takenOver)) return
-        if (!AgentSettings(context).onboarded || SecureApiKeyStore(context).get() == null) return
+        if (!AgentSettings(context).onboarded || !ProviderSettings.open(context).voiceReady()) return
         val input = EditText(context).apply {
             hint = if (state.active) "What should change?" else "Message Max"
             setHintTextColor(Color.LTGRAY)

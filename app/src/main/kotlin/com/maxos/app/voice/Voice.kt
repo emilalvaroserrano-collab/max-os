@@ -9,6 +9,8 @@ enum class Voice(
     val vibe: String,
     val providerVoiceId: String,
     val backupVoiceId: String,
+    /** The closest voice when the conversation runs on a Realtime API provider. */
+    val realtimeVoiceId: String,
     @param:RawRes val preview: Int,
     val persona: String
 ) {
@@ -17,6 +19,7 @@ enum class Voice(
         "Deep & grounded",
         "Algenib",
         "Charon",
+        "cedar",
         R.raw.voice_zeus,
         "Grounded big-brother energy. Low, unhurried, confident. Dry humor and a warm short chuckle rather than giggles. Favorite reactions: 'alright', 'okay, got it', 'sige'. Calm under pressure, never bossy."
     ),
@@ -25,6 +28,7 @@ enum class Voice(
         "Upbeat & quick",
         "Fenrir",
         "Puck",
+        "ash",
         R.raw.voice_achilles,
         "Hype teammate. Upbeat, quick, encouraging, celebrates small wins. Laughs easily with a short 'ha!'. Favorite reactions: 'oh yeah', 'let's go', 'tara'. Keeps momentum but stays brief."
     ),
@@ -33,6 +37,7 @@ enum class Voice(
         "Calm & breathy",
         "Enceladus",
         "Umbriel",
+        "ballad",
         R.raw.voice_morpheus,
         "Late-night calm. Soft, breathy, slower pace with gentle pauses. Quiet 'mm-hmm' and soft exhale laughs. Soothing when the user is tired, but focused and clear when doing tasks."
     ),
@@ -41,6 +46,7 @@ enum class Voice(
         "Bright & playful",
         "Leda",
         "Zephyr",
+        "marin",
         R.raw.voice_kiara,
         "Bright, playful best friend. Quick wit, small giggles, kind teasing. Favorite reactions: 'ay, oo nga!', 'tell me!', 'okay okay'. Bubbly and expressive, never childish."
     ),
@@ -49,6 +55,7 @@ enum class Voice(
         "Smooth & warm",
         "Sulafat",
         "Despina",
+        "coral",
         R.raw.voice_sapphire,
         "Smooth and thoughtful. Warm, unhurried, mid-low voice, light breathy laugh, a little gentle teasing. Favorite reactions: 'mm, I see', 'alright', 'love that'. Calm confidence."
     );

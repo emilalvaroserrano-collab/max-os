@@ -22,7 +22,7 @@ data class TurnBundle(
 
 /** A local reason to look closer at a turn. Signals only gate the analysis; they are not records. */
 data class Signal(val kind: Kind, val detail: String) {
-    enum class Kind { TOOL_FAILED, UNKNOWN_TOOL, NEEDS_ACCESS, HANDED_TO_USER, SAID_CANNOT, UNBACKED_CLAIM, TASK_FAILED, USER_CORRECTION, SLOW_PATH }
+    enum class Kind { TOOL_FAILED, UNKNOWN_TOOL, NEEDS_ACCESS, HANDED_TO_USER, SAID_CANNOT, UNBACKED_CLAIM, TASK_FAILED, USER_CORRECTION, SLOW_PATH, MODEL_FAILED }
 }
 
 /**
@@ -50,6 +50,9 @@ object GapSignals {
         Regex("(?i)\\b(that('s|’s| is) (wrong|not (right|what i (said|meant|asked)))|no,? (not that|i (said|meant))|you (got|did) (it|that) wrong|you \\w+ the wrong)\\b"),
         Regex("(?i)\\b(mali (ka|yan|'yan|iyan|yun)|hindi (yan|yun|iyan|iyon|ganyan)|di (yan|yun))\\b")
     )
+
+    /** Marks an update about a model that couldn't be used. */
+    const val MODEL_UPDATE = "MODEL "
     private const val SLOW_MS = 10_000L
 
     /** These wait for the user, the screen or a model by design. */
@@ -69,7 +72,8 @@ object GapSignals {
                 t.status == "failed" -> out += Signal(Signal.Kind.TOOL_FAILED, "${t.name}: ${t.summary}")
             }
         }
-        b.updates.filter { Regex("(?i)\\b(failed|gave up|stuck|couldn'?t|could not|can'?t)\\b").containsMatchIn(it) }
+        b.updates.filter { it.startsWith(MODEL_UPDATE) }.forEach { out += Signal(Signal.Kind.MODEL_FAILED, it.removePrefix(MODEL_UPDATE)) }
+        b.updates.filterNot { it.startsWith(MODEL_UPDATE) }.filter { Regex("(?i)\\b(failed|gave up|stuck|couldn'?t|could not|can'?t)\\b").containsMatchIn(it) }
             .forEach { out += Signal(Signal.Kind.TASK_FAILED, it) }
         if (HANDOFF.any { it.containsMatchIn(b.maxText) } && !approvalGate(b)) out += Signal(Signal.Kind.HANDED_TO_USER, b.maxText)
         if (CANNOT.any { it.containsMatchIn(b.maxText) }) out += Signal(Signal.Kind.SAID_CANNOT, b.maxText)
@@ -163,6 +167,8 @@ Rules:
             Signal.Kind.TOOL_FAILED -> Triple(GapCategory.EXECUTION_FAILURE, "failure-$tool", "MAX's $tool call failed")
 
             Signal.Kind.TASK_FAILED -> Triple(GapCategory.AUTOMATION_LIMITATION, "task-failed", "A background task couldn't finish")
+
+            Signal.Kind.MODEL_FAILED -> Triple(GapCategory.API_LIMITATION, "model-failure", "A model or provider couldn't be used")
 
             Signal.Kind.SLOW_PATH -> Triple(GapCategory.PERFORMANCE_LIMITATION, "slow-$tool", "MAX's $tool call was slow")
 

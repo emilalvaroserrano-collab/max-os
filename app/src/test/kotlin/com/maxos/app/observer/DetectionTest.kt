@@ -55,6 +55,14 @@ class DetectionTest {
         assertTrue("a claim with nothing tried is left to the model", keys(turn("send it to Kim", "Done, sent!")).isEmpty())
     }
 
+    @Test fun modelAndProviderFailuresAreRecordedAsSuch() {
+        val b = TurnBundle("c", "open maps", "", emptyList(), listOf("MODEL groq fast: Couldn't reach Groq."))
+        assertEquals(listOf(Signal.Kind.MODEL_FAILED), GapSignals.find(b).map { it.kind })
+        val record = ObserverPrompt.fallback(b, GapSignals.find(b)).single()
+        assertEquals("model-failure", record.capabilityKey)
+        assertEquals(GapCategory.API_LIMITATION, record.category)
+    }
+
     @Test fun redactorRemovesSecrets() {
         val s = Redactor.clean("my password is hunter2 and key AIzaSyA1234567890abcdefghijklmnop, mail me at kim@example.com or call +63 917 555 1234, otp 123456, see https://x.example/p?token=abc")
         assertFalse(s.contains("hunter2"))

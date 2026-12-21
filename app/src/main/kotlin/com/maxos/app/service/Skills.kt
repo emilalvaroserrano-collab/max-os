@@ -17,6 +17,8 @@ import com.maxos.app.connectors.GmailClient
 import com.maxos.app.connectors.GoogleAuth
 import com.maxos.app.core.ActivityBridge
 import com.maxos.app.core.ActivityTracker
+import com.maxos.app.providers.ProviderSettings
+import com.maxos.app.providers.Providers
 import com.maxos.app.skills.AndroidPhoneApps
 import com.maxos.app.skills.DirectSkill
 import com.maxos.app.skills.GameSkill
@@ -29,7 +31,6 @@ import com.maxos.app.skills.RoutineSkill
 import com.maxos.app.skills.Skill
 import com.maxos.app.skills.VaultSkill
 import com.maxos.app.storage.AgentSettings
-import com.maxos.app.storage.SecureApiKeyStore
 import com.maxos.app.storage.SpendingCap
 import com.maxos.app.storage.TokenStore
 import com.maxos.app.storage.Vault
@@ -144,7 +145,8 @@ private fun studioSkill(context: Context, http: OkHttpClient, auth: GoogleAuth, 
         assets = assets,
         export = StudioExport(assets::get, StudioFiles::toJpeg),
         platform = AndroidStudioPlatform(context.applicationContext),
-        images = GeminiImageMaker(http, { SecureApiKeyStore(context).get() }),
+        // The image maker is a cloud model on a paid key: private-only and free-only modes turn it off.
+        images = GeminiImageMaker(http, { ProviderSettings.open(context).let { p -> p.key(Providers.GEMINI)?.takeIf { !p.privateOnly && !p.freeOnly } } }),
         budget = budget,
         drive = StudioDrive { file, googleType -> drive.upload(file.name, file.bytes, file.mime, googleType).link },
         sendImage = sendImage
