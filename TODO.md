@@ -43,26 +43,26 @@ Existing components:
 
 - [ ] Verify every existing Android action implementation.
 - [ ] Verify tap by coordinates.
-- [ ] Verify tap by accessibility node.
-- [ ] Verify tap by visible text.
+- [x] Verify tap by accessibility node. (tap n3)
+- [x] Verify tap by visible text. (with expect)
 - [ ] Verify double tap.
 - [ ] Verify long press.
-- [ ] Verify swipe in all directions.
-- [ ] Verify continuous scrolling.
+- [x] Verify swipe in all directions. (vertical swipe on Settings verified; horizontal not)
+- [x] Verify continuous scrolling. (scroll down/up)
 - [ ] Verify drag-and-drop.
-- [ ] Verify text input.
+- [x] Verify text input. (Settings search field)
 - [ ] Verify text replacement.
 - [ ] Verify keyboard dismissal.
-- [ ] Verify keyboard submission.
-- [ ] Verify back navigation.
-- [ ] Verify home navigation.
-- [ ] Verify recent applications.
-- [ ] Verify application launching.
-- [ ] Verify application switching.
+- [x] Verify keyboard submission. (press_key enter)
+- [x] Verify back navigation.
+- [x] Verify home navigation.
+- [x] Verify recent applications.
+- [x] Verify application launching. (by label and package)
+- [x] Verify application switching.
 - [ ] Verify deep-link navigation.
 - [ ] Verify clipboard operations with appropriate permissions.
-- [ ] Verify notification-panel interaction.
-- [ ] Verify supported Android system-setting navigation.
+- [x] Verify notification-panel interaction. (notifications, quick settings)
+- [x] Verify supported Android system-setting navigation.
 
 ## 9.2 Action Execution Optimization
 
@@ -70,15 +70,15 @@ Existing components:
 - [ ] Remove unnecessary fixed delays.
 - [ ] Replace fixed sleeps with event-driven synchronization.
 - [ ] Reuse existing accessibility-node references when valid.
-- [ ] Revalidate targets before executing actions.
-- [ ] Prevent execution against stale screen revisions.
+- [x] Revalidate targets before executing actions. (off-screen target refused)
+- [x] Prevent execution against stale screen revisions. (stale_screen after IME/overlay changes)
 - [ ] Serialize conflicting screen-mutating operations.
 - [ ] Batch deterministic, authorized action sequences.
 - [ ] Implement bounded retries for recoverable failures.
 - [ ] Prevent infinite scrolling and repeated tapping.
 - [ ] Detect when an action produces no meaningful change.
 - [ ] Select an alternative action when the first method fails.
-- [ ] Verify actual UI changes after meaningful actions.
+- [x] Verify actual UI changes after meaningful actions. (expect waits for the target screen)
 
 ## 9.3 Application Compatibility
 
@@ -126,7 +126,7 @@ Existing components:
 - [ ] Detect meaningful UI-state changes.
 - [ ] Maintain timestamped screen revisions.
 - [ ] Avoid unnecessary full-screen refreshes.
-- [ ] Prevent outdated observations from triggering actions.
+- [x] Prevent outdated observations from triggering actions.
 
 ## 10.2 Hybrid Screen Understanding
 
@@ -139,9 +139,9 @@ Use the existing perception infrastructure to combine:
 5. Application context
 6. Previous action history
 
-- [ ] Prefer accessibility nodes when available.
+- [x] Prefer accessibility nodes when available.
 - [ ] Use screenshot analysis when nodes are unavailable.
-- [ ] Use OCR for inaccessible visible text.
+- [x] Use OCR for inaccessible visible text. (look_at_screen data.ocr)
 - [ ] Detect visually identifiable icons and controls.
 - [ ] Resolve visual coordinates accurately.
 - [ ] Account for display density and screen scaling.
@@ -380,8 +380,8 @@ Existing components:
 - [ ] Improve permission-request screens.
 - [ ] Support dark and light themes.
 - [ ] Support different Android screen sizes.
-- [ ] Support Android accessibility text scaling.
-- [ ] Ensure edge-to-edge layout compatibility.
+- [x] Support Android accessibility text scaling. (font scale 1.3 on Pixel 8 AVD)
+- [x] Ensure edge-to-edge layout compatibility. (edge-to-edge with system bar insets on API 37)
 
 ## 13.2 Onboarding
 

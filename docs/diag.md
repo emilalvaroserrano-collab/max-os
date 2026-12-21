@@ -44,3 +44,26 @@ Release build (`assembleRelease`, R8): the dex contains no `MaxDiag` strings and
 | `look_at_screen` on Settings | `data.ocr` returned the on-screen text ("Security & privacy", "Location", "Accessibility", …) from the same frame that was sent as the image |
 
 Notes: accessibility gestures expose no pressure/tilt (brush width is the app's); call-audio docking (STT of the callee / TTS into the call mic) is not possible for a third-party app on stock Android; YOLO26 is not bundled — tree + screenshot VLM + OCR cover UI perception.
+
+## Phone-control matrix, 2026-12-21 (Pixel 8 AVD, Android 17 / API 37.2, debug 0.7.3)
+
+Driven by `ToolReceiver` (no model) with the accessibility service enabled over adb. Each row is the tool result from logcat `MaxTool`.
+
+| Where | Action | Result |
+|---|---|---|
+| Settings | `open_app` by label, then by package `com.android.settings` | Works, `screen_after` lists the settings tree |
+| Settings | `read_screen`, `interactive_only=true` | Works |
+| Settings | `tap` by visible text with `expect`, by id (`n3` = "Modes") | Works; `expect` waits for the target screen |
+| Settings search | `tap "Search Settings"`, `type_text "battery"`, `press_key backspace`, `press_key enter` | Works; the IME window makes the next action stale until a fresh `read_screen`, which is the intended guard |
+| Settings | `scroll` down/up, `swipe` between list rows | Works |
+| Settings | `do_steps` (tap → wait_for → back) | Works, 3/3 steps |
+| Settings | `do_steps` with a target that is off-screen | Stops at step 1 with "isn't on the screen now"; remaining steps are not run |
+| Settings | `annotate` | Highlights for six seconds, no tap |
+| Launcher / Settings / System UI | `go back`, `home`, `recents`, `notifications`, `quick_settings` | Works |
+| Settings | `look_at_screen` | Image 576x1280 sent (67 KB), OCR text in `data.ocr` |
+| Launcher | `list_apps query=chrome` | Finds `com.android.chrome` |
+| Settings | `whats_happening` | Reports app and the last five actions |
+| Settings | action right after the annotate overlay vanished, or after the IME closed | `stale_screen`, nothing pressed; a new `read_screen` clears it |
+| Settings | `long_press "Battery & charging"` 600 ms | Dispatched, but Settings opened the row as if tapped; the app's long-click behavior is ambiguous, so long-press is not counted as verified here |
+
+Not exercised in this run: `tap_xy`, `drag`, `pinch`, `draw_path` (covered by the earlier run above), `fill_form`, `scroll_until`, `navigate_app`, camera/watch, and any model-driven session.
