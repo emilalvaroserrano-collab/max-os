@@ -12,12 +12,17 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import com.maxos.app.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ToolRouterTest {
+    @Before fun requirePhoneControl() = assumeTrue(BuildConfig.PHONE_CONTROL)
+
     private val phone = FakePhone()
     private lateinit var broker: ConfirmationBroker
     private var n = 0

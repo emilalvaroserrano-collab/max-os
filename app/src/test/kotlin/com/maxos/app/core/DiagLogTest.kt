@@ -4,11 +4,16 @@ import com.maxos.app.agent.ToolCall
 import com.maxos.app.agent.ToolResult
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import com.maxos.app.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 
 class DiagLogTest {
+    @Before fun requireDiagnostics() = assumeTrue(BuildConfig.DIAG)
+
     @Test fun screenAndTypedTextBecomeLengths() {
         assertEquals("Tapped <6>.", DiagLog.mask("Tapped \"Kim S.\"."))
         assertEquals(

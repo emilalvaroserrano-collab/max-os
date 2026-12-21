@@ -27,7 +27,7 @@ jobs:
       - name: Lint, unit tests, debug APK
         run: ./gradlew :app:ktlintCheck :app:detekt :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
       - name: Restricted, staging and release build verification
-        run: ./gradlew :app:lintRestricted :app:assembleRestricted :app:assembleStaging :app:assembleRelease
+        run: ./gradlew :app:lintRestricted :app:testRestrictedUnitTest :app:assembleRestricted :app:assembleStaging :app:assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: max-os-apks

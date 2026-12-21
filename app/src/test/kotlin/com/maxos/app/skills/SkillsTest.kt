@@ -27,10 +27,13 @@ import kotlinx.serialization.json.JsonObject
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
+import com.maxos.app.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 
 private class FakeApps : PhoneApps {
@@ -53,6 +56,8 @@ private class FakeApps : PhoneApps {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SkillsTest {
+    @Before fun requirePhoneControl() = assumeTrue(BuildConfig.PHONE_CONTROL)
+
     private val now = LocalDateTime.parse("2026-12-18T10:00") // a Friday
     private val apps = FakeApps()
     private lateinit var broker: ConfirmationBroker
