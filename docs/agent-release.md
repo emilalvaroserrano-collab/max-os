@@ -169,4 +169,5 @@ The Capability Observer lives under Settings › Developer and is locked by defa
 | Restricted build has no phone tools | Evaluation build has `PHONE_CONTROL=false` | Use `staging` or `release` for phone control |
 | Release APK is unsigned | `MAXOS_KEYSTORE` not set | Run `scripts/build-release.sh` on the signing machine or set both key variables |
 | OpenCode gateway unreachable | Termux/`opencode serve` not running | Start it in Termux; Max falls back to the built-in text brain |
+| Phone control turned itself off | Android force-stopped Max OS (e.g. `adb shell am force-stop` or a crash loop), which disables the accessibility service | Re-enable Max OS under Settings › Accessibility, then reopen Max |
 | Instrumented tests fail on a locked emulator | Credential storage unavailable before first unlock | Unlock the emulator or create a fresh AVD without a screen lock |
