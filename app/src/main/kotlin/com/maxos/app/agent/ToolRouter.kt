@@ -19,6 +19,7 @@ import com.maxos.app.skills.Step
 import com.maxos.app.storage.AppMapStore
 import com.maxos.app.storage.ControlMode
 import com.maxos.app.storage.EffectJournal
+import com.maxos.app.storage.EffectRequest
 import com.maxos.app.storage.MapPath
 import com.maxos.app.storage.MemoryStore
 import java.util.concurrent.ConcurrentHashMap
@@ -558,7 +559,8 @@ class ToolRouter(
                         call.name != "set_alarm" && !canConfirm() -> ToolResult.blocked("Unlock the phone and return control first.")
                         broker.hasPending() -> waiting()
                         step is Step.Ask -> hold(HeldAction(call.name, emptyMap(), step.question, step.approveTap), step.run)
-                        step is Step.Run && call.name == "calendar" && call.args.str("action") == "add" && effects != null -> effects.run(step.run)
+                        step is Step.Run && call.name == "calendar" && call.args.str("action") == "add" && effects != null ->
+                            effects.run(EffectRequest(tool = "calendar.add", expected = "calendar event added"), step.run)
                         else -> (step as Step.Run).run()
                     }
                 }
@@ -628,7 +630,11 @@ class ToolRouter(
                                 }
                             }
                         }
-                        result = if (effects != null && action.tool in TRACKED) effects.run(dispatch) else dispatch()
+                        result = if (effects != null && action.tool in TRACKED) {
+                            effects.run(EffectRequest(tool = action.tool, expected = "approved ${action.tool}"), dispatch)
+                        } else {
+                            dispatch()
+                        }
                         if (skillRun == null && result.status == ToolStatus.DONE && canAct()) {
                             val read = phone.peekScreen()
                             if (read.text == result.screenAfter || read.withHints() == result.screenAfter) lastDirect = Binding(read, generation)
