@@ -44,7 +44,8 @@ class ObserverAccessTest {
             { r.history(null, 1) },
             { r.setStatus(null, 1, GapStatus.RESOLVED) },
             { r.addNote(null, 1, "x") },
-            { r.clearAll(null) }
+            { r.clearAll(null) },
+            { r.pruneClosed(null, 30) }
         )
         calls.forEach { call ->
             try {
@@ -75,6 +76,21 @@ class ObserverAccessTest {
         assertEquals(GapStatus.INVESTIGATING, r.records(s).single().status)
         r.clearAll(s)
         assertTrue(r.records(s).isEmpty())
+    }
+
+    @Test fun unlockedSessionPrunesOldClosedRecordsAccordingToRetention() {
+        val g = gate()
+        val r = reports(g)
+        val s = unlock(g)
+        val closed = ledger.record(obs())
+        ledger.setStatus(closed.rowId, GapStatus.RESOLVED, "fixed")
+        val open = ledger.record(obs().copy(capabilityKey = "k2"))
+        now += 31L * 24 * 60 * 60 * 1000
+        val s2 = unlock(g)
+        assertEquals(0, r.pruneClosed(s2, ObserverRetention.KEEP_ALL))
+        assertEquals(2, r.records(s2).size)
+        assertEquals(1, r.pruneClosed(s2, 30))
+        assertEquals(listOf(open.rowId), r.records(s2).map { it.rowId })
     }
 
     @Test fun lockAndExpiryEndTheSession() {

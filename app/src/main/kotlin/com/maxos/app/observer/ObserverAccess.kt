@@ -134,4 +134,15 @@ class ObserverReports(private val access: ObserverAccess, private val ledger: Ca
         check(s)
         ledger.clear()
     }
+
+    /** Removes closed records older than [days]. Open gaps are kept. Returns how many were removed. */
+    fun pruneClosed(s: ObserverSession?, days: Int, now: Long = clock()): Int {
+        check(s)
+        if (days <= 0) return 0
+        return ledger.pruneClosed(now - days * DAY_MS)
+    }
+
+    private companion object {
+        const val DAY_MS = 24 * 60 * 60 * 1000L
+    }
 }
