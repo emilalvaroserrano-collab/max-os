@@ -1,13 +1,19 @@
 package com.maxos.app.ui
 
+import android.app.Activity
+import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.os.Build
 import android.os.Environment
+import android.os.SystemClock
 import android.provider.MediaStore
+import android.text.format.DateUtils
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,6 +54,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.maxos.app.agent.ActivityLog
+import com.maxos.app.agent.LedgerEntry
 import com.maxos.app.observer.CapabilityLedger
 import com.maxos.app.observer.CapabilityRecord
 import com.maxos.app.observer.CapabilityReport
@@ -97,6 +105,28 @@ private fun LockedPanel(access: ObserverAccess, onCancel: () -> Unit, onUnlocked
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var pending by remember { mutableStateOf<ObserverSession?>(null) }
+    val credential = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val unlocked = pending
+        pending = null
+        if (result.resultCode == Activity.RESULT_OK && unlocked != null) {
+            onUnlocked(unlocked)
+        } else {
+            access.lock()
+            message = "Confirm your screen lock to open diagnostics."
+        }
+    }
+    val confirmOwner = { session: ObserverSession ->
+        val ask = context.getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent("Open diagnostics", "Confirm it's you.")
+        // Null means the phone has no screen lock to ask for; the access code is then the only gate.
+        if (ask == null) {
+            onUnlocked(session)
+        } else {
+            pending = session
+            credential.launch(ask)
+        }
+    }
     Section("MAX Capability Observer") {
         Text("Developer Access Required", style = MaterialTheme.typography.titleMedium)
         Note("Enter access code to unlock this component.")
@@ -121,7 +151,7 @@ private fun LockedPanel(access: ObserverAccess, onCancel: () -> Unit, onUnlocked
                         busy = false
                         code = ""
                         when (result) {
-                            is ObserverAccess.Result.Unlocked -> onUnlocked(result.session)
+                            is ObserverAccess.Result.Unlocked -> confirmOwner(result.session)
                             is ObserverAccess.Result.Wrong -> message = "Invalid access code. ${result.attemptsLeft} attempts left."
                             is ObserverAccess.Result.Locked -> message = "Too many attempts. Try again after ${CapabilityLedger.stamp(result.untilMs).substring(11, 16)}."
                         }
@@ -235,6 +265,8 @@ private fun UnlockedPanel(session: ObserverSession, onLocked: () -> Unit) {
                 .padding(12.dp)
         )
     }
+    ActivitySection("Failed operations", ActivityLog.shared.failed(), "Nothing has failed or been blocked since the app started.")
+    ActivitySection("Activity log", ActivityLog.shared.recent(), "No actions since the app started.")
     Section("Track records") {
         if (records.isEmpty()) Note("Nothing observed yet. Records appear here as Max runs into gaps.")
         records.forEach { r ->
@@ -280,6 +312,21 @@ private fun UnlockedPanel(session: ObserverSession, onLocked: () -> Unit) {
         )
     }
 }
+
+/** Tool names, outcomes and argument sizes only; the ledger never keeps what was typed or shown. */
+@Composable
+private fun ActivitySection(title: String, entries: List<LedgerEntry>, empty: String) {
+    Section(title) {
+        if (entries.isEmpty()) Note(empty)
+        val now = SystemClock.elapsedRealtime()
+        entries.take(SHOWN_ENTRIES).forEach {
+            val ago = DateUtils.formatElapsedTime((now - it.atMs).coerceAtLeast(0) / 1_000)
+            Text("$ago ago  ${it.tool}  ${it.status}  ${it.args}", fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp)
+        }
+    }
+}
+
+private const val SHOWN_ENTRIES = 30
 
 @Composable
 private fun RecordDialog(r: CapabilityRecord, onDismiss: () -> Unit, onApply: (GapStatus?, String?) -> Unit) {

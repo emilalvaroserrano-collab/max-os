@@ -26,7 +26,7 @@ data class Usage(
 }
 
 /** Action ring buffer (200) with redacted args, plus usage totals (§5.9). */
-class Ledger(private val clock: () -> Long, private val capacity: Int = 200) {
+class Ledger(private val clock: () -> Long, private val capacity: Int = 200, private val sink: (LedgerEntry) -> Unit = {}) {
     private val entries = ArrayDeque<LedgerEntry>()
     var usage = Usage()
         private set
@@ -34,14 +34,18 @@ class Ledger(private val clock: () -> Long, private val capacity: Int = 200) {
     fun record(tool: String, status: String, args: Map<String, String>) {
         // Release builds keep no typed text or screen content: only argument names and sizes.
         val redacted = args.entries.joinToString(",") { (k, v) -> "$k(${v.length})" }
-        entries.addLast(LedgerEntry(clock(), tool, status, redacted))
-        while (entries.size > capacity) entries.removeFirst()
+        add(LedgerEntry(clock(), tool, status, redacted))
     }
 
     /** Brain routing events: model ids and roles, never prompts, keys or screen text. */
     fun event(kind: String, detail: String) {
-        entries.addLast(LedgerEntry(clock(), "brain_$kind", "info", detail.take(120)))
+        add(LedgerEntry(clock(), "brain_$kind", "info", detail.take(120)))
+    }
+
+    private fun add(entry: LedgerEntry) {
+        entries.addLast(entry)
         while (entries.size > capacity) entries.removeFirst()
+        sink(entry)
     }
 
     fun addUsage(u: Usage) {

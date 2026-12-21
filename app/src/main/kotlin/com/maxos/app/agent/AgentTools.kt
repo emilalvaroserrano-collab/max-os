@@ -35,7 +35,7 @@ import kotlinx.serialization.json.put
 class AgentTools(
     guard: SafetyGuard,
     private val brain: OperatorBrain,
-    clock: () -> Long,
+    private val clock: () -> Long,
     private val scope: CoroutineScope,
     private val state: MutableStateFlow<AgentState>,
     private val pushUpdate: (String) -> Unit,
@@ -59,7 +59,7 @@ class AgentTools(
     onObserverStatus: (ObserverStatus) -> Unit = {}
 ) : SessionTools {
     private val broker = ConfirmationBroker(clock)
-    private val ledger = Ledger(clock)
+    private val ledger = Ledger(clock, sink = ActivityLog.shared::add)
     private val phone = LivePhone()
     private val activity = ActivityTracker(clock)
 
@@ -167,18 +167,19 @@ class AgentTools(
         }
         if (state.value.takenOver && call.name != "end_session") return ToolResult.blocked("The user has control.")
         if (locked() && (call.name in ToolRouter.PHONE || call.name == "run_task" || (call.name in ToolRouter.SKILLS && call.name != "set_alarm"))) return ToolResult.blocked("The phone is locked. Ask the user to unlock it first.")
-        if (call.name !in ToolRouter.ACTUATING) return router.execute(call).also { observe(call, it) }
+        val started = clock()
+        if (call.name !in ToolRouter.ACTUATING) return router.execute(call).also { observe(call, it, clock() - started) }
         acting.incrementAndGet()
         return try {
-            router.execute(call).also { observe(call, it) }
+            router.execute(call).also { observe(call, it, clock() - started) }
         } finally {
             acting.decrementAndGet()
         }
     }
 
     /** Questions and results can include private content, including draft bodies. */
-    private fun observe(call: ToolCall, result: ToolResult) {
-        observer?.toolDone(call.name, result.status.wire, "")
+    private fun observe(call: ToolCall, result: ToolResult, ms: Long) {
+        observer?.toolDone(call.name, result.status.wire, "", ms)
     }
 
     override fun cancel(ids: List<String>) = router.cancel(ids)

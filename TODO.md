@@ -496,20 +496,20 @@ instead of creating another independent observer.
 - [ ] Verify access to MAX conversation events.
 - [ ] Verify read-only access to activity logs.
 - [ ] Verify access to tool execution results.
-- [ ] Detect user requests MAX cannot execute.
-- [ ] Detect unsupported capabilities.
-- [ ] Detect failed tool calls.
-- [ ] Detect repeated execution failures.
-- [ ] Detect incorrect task-completion reports.
-- [ ] Detect recurring user corrections.
-- [ ] Detect slow execution paths.
+- [x] Detect user requests MAX cannot execute. (JVM: DetectionTest, SAID_CANNOT and HANDED_TO_USER)
+- [x] Detect unsupported capabilities. (JVM: DetectionTest, UNKNOWN_TOOL and SAID_CANNOT)
+- [x] Detect failed tool calls. (JVM: DetectionTest)
+- [x] Detect repeated execution failures. (JVM: CapabilityLedgerTest.repeatsRaisePriority)
+- [x] Detect incorrect task-completion reports. (JVM: DetectionTest, unbacked claims)
+- [x] Detect recurring user corrections. (JVM: DetectionTest.userCorrectionsAreSignals; repeats counted by the ledger)
+- [x] Detect slow execution paths. (tools over 10 s; JVM: DetectionTest.slowToolsAreSignalsUnlessLongByDesign)
 - [ ] Detect unavailable model capabilities.
-- [ ] Generate actionable development recommendations.
-- [ ] Deduplicate repeated observations.
-- [ ] Categorize findings by severity.
+- [x] Generate actionable development recommendations. (JVM: CapabilityLedgerTest report, recommended solution per record)
+- [x] Deduplicate repeated observations. (JVM: CapabilityLedgerTest.sameGapIsCountedNotDuplicated)
+- [x] Categorize findings by severity. (P0-P3; JVM: CapabilityLedgerTest)
 - [ ] Ensure observer processing is asynchronous.
 - [ ] Ensure observer does not delay the primary agent.
-- [ ] Redact credentials and sensitive information.
+- [x] Redact credentials and sensitive information. (JVM: DetectionTest.redactorRemovesSecrets)
 
 ## 14.2 Diagnostics Persistence
 
@@ -532,12 +532,12 @@ instead of creating another independent observer.
 - [x] Keep diagnostics locked by default.
 - [x] Support requested access code: 120221.
 - [x] Treat this code as a UI gate, not strong authentication.
-- [ ] Use device authentication for sensitive diagnostic access.
+- [ ] Use device authentication for sensitive diagnostic access. (implemented: screen-lock confirmation after the access code, where a lock is set; needs device check)
 - [x] Implement automatic relocking. (15 min or app restart)
 - [x] Implement attempt limiting.
 - [x] Display observer findings.
-- [ ] Display activity logs.
-- [ ] Display failed operations.
+- [ ] Display activity logs. (implemented: Activity log section in diagnostics, redacted; data JVM-tested; needs device check)
+- [ ] Display failed operations. (implemented: Failed operations section; data JVM-tested; needs device check)
 - [x] Display missing capabilities.
 - [x] Display suggested engineering TODOs. (recommended solution per record)
 - [x] Provide copy-to-clipboard.

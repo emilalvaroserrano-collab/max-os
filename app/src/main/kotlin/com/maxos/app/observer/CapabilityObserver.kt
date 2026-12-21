@@ -58,9 +58,9 @@ class CapabilityObserver(
     }
 
     @Synchronized
-    fun toolDone(name: String, status: String, summary: String) {
+    fun toolDone(name: String, status: String, summary: String, ms: Long = 0) {
         if (paused() || tools.size >= MAX_TOOLS) return
-        tools += ToolEvent(name, status, summary.take(MAX_TEXT))
+        tools += ToolEvent(name, status, summary.take(MAX_TEXT), ms)
     }
 
     @Synchronized

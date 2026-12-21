@@ -32,6 +32,29 @@ class DetectionTest {
         assertTrue(Signal.Kind.TASK_FAILED in GapSignals.find(TurnBundle("c", "order", "", emptyList(), listOf("Task t2 failed: the Order button never appeared."))).map { it.kind })
     }
 
+    @Test fun userCorrectionsAreSignals() {
+        listOf("No, that's wrong.", "that is not what I asked", "no, I said Tim", "you opened the wrong app", "mali yan", "hindi yan yung sinabi ko").forEach {
+            assertTrue(it, Signal.Kind.USER_CORRECTION in kinds(turn(it, "Sorry.")))
+        }
+        listOf("open the wrong turn movie", "text Mali that I'm late", "no, that's all, thanks").forEach {
+            assertTrue(it, Signal.Kind.USER_CORRECTION !in kinds(turn(it, "Okay.")))
+        }
+    }
+
+    @Test fun slowToolsAreSignalsUnlessLongByDesign() {
+        assertEquals(setOf(Signal.Kind.SLOW_PATH), kinds(turn("open maps", "Open.", ToolEvent("open_app", "done", "", ms = 12_000))))
+        assertTrue(kinds(turn("open maps", "Open.", ToolEvent("open_app", "done", "", ms = 2_000))).isEmpty())
+        assertTrue(kinds(turn("do it", "Working.", ToolEvent("run_task", "in_progress", "", ms = 30_000))).isEmpty())
+    }
+
+    @Test fun localRulesRecordCorrectionsSlownessAndFalseSuccess() {
+        fun keys(b: TurnBundle) = ObserverPrompt.fallback(b, GapSignals.find(b)).map { it.capabilityKey }.toSet()
+        assertTrue("user-correction" in keys(turn("mali yan", "Sorry.")))
+        assertTrue(keys(turn("open maps", "Open.", ToolEvent("open_app", "done", "", ms = 12_000))).any { it.startsWith("slow-") })
+        assertTrue("unbacked-claim" in keys(turn("send it to Kim", "Done, sent!", ToolEvent("tap", "failed", "Nothing changed."))))
+        assertTrue("a claim with nothing tried is left to the model", keys(turn("send it to Kim", "Done, sent!")).isEmpty())
+    }
+
     @Test fun redactorRemovesSecrets() {
         val s = Redactor.clean("my password is hunter2 and key AIzaSyA1234567890abcdefghijklmnop, mail me at kim@example.com or call +63 917 555 1234, otp 123456, see https://x.example/p?token=abc")
         assertFalse(s.contains("hunter2"))
