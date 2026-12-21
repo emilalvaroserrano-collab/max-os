@@ -119,7 +119,9 @@ The Capability Observer lives under Settings › Developer and is locked by defa
 - Supported range: minSdk 26, targetSdk 35, compileSdk 37. Built for `arm64-v8a`,
   `armeabi-v7a` and `x86_64` by default; `-Pabi=arm64-v8a` builds a smaller APK.
 - Verified locally on a Pixel 8 AVD running Android 17 (API 37.2, `google_apis_playstore`,
-  arm64) with 6 instrumentation tests and the full JVM test suite.
+  arm64) with 6 instrumentation tests and the full JVM test suite. The signed release APK
+  also installs, launches to onboarding and runs with no `MaxDiag`/`MaxTool` output; text
+  scaling at 1.3 and landscape rotation reflow correctly.
 - CI is configured to run instrumentation on an API 35 `google_apis` x86_64 emulator.
 - Physical-device testing (Pixel, Samsung, another OEM, lower-memory devices across API
   levels), sustained 15/30/60-minute voice and phone-use sessions, and real-speech latency
