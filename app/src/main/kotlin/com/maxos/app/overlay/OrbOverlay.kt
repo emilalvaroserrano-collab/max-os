@@ -26,6 +26,7 @@ import com.maxos.app.core.AgentStateHolder
 import com.maxos.app.core.PendingConfirmation
 import com.maxos.app.service.MaxOsForegroundService
 import com.maxos.app.storage.AgentSettings
+import com.maxos.app.storage.ScreenPrompts
 import com.maxos.app.voice.VoiceStore
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
@@ -361,7 +362,7 @@ class OrbOverlay(private val context: Context) {
         override fun onTouch(v: View, e: MotionEvent): Boolean {
             when (e.action) {
                 MotionEvent.ACTION_OUTSIDE -> {
-                    if (homeX == null && !appVisible && AgentStateHolder.state.value.yieldOnTouch) {
+                    if (homeX == null && !appVisible && !ScreenPrompts.shared.busy && AgentStateHolder.state.value.yieldOnTouch) {
                         MaxOsForegroundService.takeOver(context)
                     }
                     return false

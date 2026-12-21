@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Unlocking the vault with a fingerprint or face. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -68,6 +70,14 @@
                 <data android:scheme="com.maxos.app" />
             </intent-filter>
         </activity>
+        <!-- Its own task, so unlocking over another app doesn't bring Max's screen forward with it. -->
+        <activity
+            android:name=".ui.VaultPromptActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <service
             android:name=".service.MaxOsForegroundService"
             android:exported="false"

@@ -86,6 +86,9 @@ class ToolRouter(
     private val waiters = ConcurrentHashMap<String, CompletableDeferred<ToolResult>>()
     private val inFlight = ConcurrentHashMap<String, Deferred<ToolResult>>()
 
+    /** Approved holds whose action is still running. */
+    private val running = ConcurrentHashMap.newKeySet<String>()
+
     /** What a cancelled batch was doing when it stopped, for its (cancelled) result. */
     private val interrupts = ConcurrentHashMap<String, String>()
 
@@ -251,6 +254,7 @@ class ToolRouter(
     suspend fun awaitConfirmation(id: String): ToolResult = waiters[id]?.await() ?: ToolResult.cancelled()
 
     private fun resolve(id: String, r: ToolResult) {
+        running.remove(id)
         heldSkills.remove(id)
         val waiter = waiters.remove(id) ?: return
         waiter.complete(r)
@@ -259,8 +263,9 @@ class ToolRouter(
     }
 
     private suspend fun guarded(call: ToolCall): ToolResult = try {
-        // A batch is many actions in one call, so it gets its own, longer budget.
-        withTimeout(if (call.name == "do_steps") BATCH_MS else timeoutMs) { route(call) }
+        // A batch is many actions in one call, and an approved skill may wait for a fingerprint: both get longer.
+        val long = call.name == "do_steps" || (call.name == "confirm_action" && call.args.str("confirmation_id")?.let(heldSkills::containsKey) == true)
+        withTimeout(if (long) BATCH_MS else timeoutMs) { route(call) }
     } catch (e: TimeoutCancellationException) {
         ToolResult.failed("That took too long.")
     } catch (e: CancellationException) {
@@ -618,7 +623,8 @@ class ToolRouter(
         onHold(id, action.question)
         scope.launch {
             delay(CONFIRM_WAIT_MS)
-            if (waiters.containsKey(id)) {
+            // An answered question that is still running is not an unanswered one.
+            if (id !in running && waiters.containsKey(id)) {
                 broker.cancel(id)
                 resolve(id, ToolResult(ToolStatus.CANCELLED, "The user did not confirm in time."))
             }
@@ -645,6 +651,7 @@ class ToolRouter(
                 }
 
                 is ConfirmResult.Approved -> {
+                    running += id
                     val skillRun = heldSkills.remove(id)
                     var result = ToolResult.cancelled()
                     try {

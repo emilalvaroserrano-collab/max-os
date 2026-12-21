@@ -31,7 +31,6 @@ import com.maxos.app.skills.Skill
 import com.maxos.app.skills.VaultSkill
 import com.maxos.app.storage.AgentSettings
 import com.maxos.app.storage.SecureApiKeyStore
-import com.maxos.app.storage.SheetAuthGate
 import com.maxos.app.storage.SpendingCap
 import com.maxos.app.storage.TokenStore
 import com.maxos.app.storage.Vault
@@ -45,6 +44,7 @@ import com.maxos.app.studio.StudioExport
 import com.maxos.app.studio.StudioFiles
 import com.maxos.app.studio.StudioHost
 import com.maxos.app.studio.StudioSkill
+import com.maxos.app.ui.VaultPromptActivity
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,7 +65,7 @@ fun phoneSkills(
 ): List<Skill> {
     val tokens = TokenStore(context)
     val http = OkHttpClient()
-    val vault = Vault.open(context, SheetAuthGate())
+    val vault = Vault.open(context, VaultPromptActivity.gate(context))
     val browser = browserStores(context)
     val auth = GoogleAuth(http, tokens, { AgentSettings(context).oauthClientId.takeIf { it.isNotBlank() } })
     val outbox = AttachmentStore(context)
@@ -105,7 +105,7 @@ fun phoneSkills(
         RoutineSkill(routineStore(context), InstalledApps.get(context)::live) { MaxOsAccessibilityService.instance.value != null },
         NotificationSkill(MaxNotificationListener.inbox),
         mail,
-        VaultSkill(vault),
+        VaultSkill(vault, AndroidVaultHost(context)),
         studioSkill(context, http, auth, sendImage, cap),
         CodeSkill(
             runner = codeRunner,

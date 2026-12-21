@@ -97,32 +97,38 @@ class Vault(
         return true
     }
 
-    /** Only app code sees the value; callers must never send it to a model. */
+    /** Only app code sees the value; callers must never send it to a model. Nothing is asked when there is no such entry. */
     suspend fun reveal(label: String): String? {
-        if (!auth.authenticate()) return null
         val stored = entries().firstOrNull { it.label.equals(label, true) } ?: return null
-        return box.open(stored.secret)
-    }
-
-    suspend fun fill(label: String, target: String, typer: suspend (String, String) -> Boolean): Boolean {
-        val value = reveal(label) ?: return false
-        return typer(target, value)
+        return if (auth.authenticate()) box.open(stored.secret) else null
     }
 
     suspend fun delete(label: String): Boolean {
-        if (!auth.authenticate()) return false
-        val list = entries().filterNot { it.label.equals(label, true) }
-        if (list.size == entries().size) return false
-        write(list)
+        if (entries().none { it.label.equals(label, true) } || !auth.authenticate()) return false
+        write(entries().filterNot { it.label.equals(label, true) })
         return true
     }
 
-    suspend fun import(list: List<VaultEntry>): Int {
-        if (!auth.authenticate()) return 0
-        val sealed = list.map { it.copy(secret = box.seal(it.secret), updatedAt = it.updatedAt.takeIf { t -> t > 0 } ?: clock()) }
-        val merged = (entries() + sealed).distinctBy { it.label.lowercase() to it.username.lowercase() }.takeLast(MAX)
-        write(merged)
-        return merged.size
+    /** Adds what isn't saved yet; a saved password is never overwritten. Null when not unlocked, else how many were added. */
+    suspend fun import(list: List<VaultEntry>): Int? {
+        if (!auth.authenticate()) return null
+        val old = entries()
+        val seen = old.mapTo(HashSet()) { it.label.lowercase() to it.username.lowercase() }
+        val names = old.mapTo(HashSet()) { it.label.lowercase() }
+        val added = ArrayList<VaultEntry>()
+        for (entry in list) {
+            if (old.size + added.size >= MAX) break
+            val user = entry.username.lowercase()
+            val withUser = "${entry.label} (${entry.username})"
+            if (entry.label.lowercase() to user in seen || withUser.lowercase() to user in seen) continue
+            // Entries are found by name, so a second account on the same site carries its username.
+            val label = if (entry.label.lowercase() in names) withUser else entry.label
+            seen += label.lowercase() to user
+            names += label.lowercase()
+            added += entry.copy(label = label)
+        }
+        write(old + added.map { it.copy(secret = box.seal(it.secret), updatedAt = it.updatedAt.takeIf { t -> t > 0 } ?: clock()) })
+        return added.size
     }
 
     /** Encrypted export: stored values stay sealed. */

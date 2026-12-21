@@ -3,9 +3,12 @@ package com.maxos.app.agent
 import com.maxos.app.BuildConfig
 import com.maxos.app.coworkers.ScreenFormatter
 import com.maxos.app.coworkers.UiNode
+import com.maxos.app.skills.Skill
+import com.maxos.app.skills.Step
 import com.maxos.app.storage.ControlMode
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -87,6 +90,25 @@ class ToolRouterTest {
         phone.screen = { ScreenFormatter.format(UiNode(packageName = "com.example", text = "moved on ${phone.log.size}", right = 10, bottom = 10, children = List(4) { UiNode(text = "row $it", right = 5, bottom = 5) })) }
         assertEquals(ToolStatus.DONE, r.execute(call("tap", """{"target":"n2"}""")).status)
         assertEquals(3, phone.log.size)
+    }
+
+    @Test fun anApprovedSkillMayWaitForTheFingerprintPrompt() = runTest {
+        val clock = { testScheduler.currentTime }
+        broker = ConfirmationBroker(clock)
+        val vaultLike = object : Skill {
+            override val tools = setOf("vault_show")
+            override suspend fun prepare(tool: String, args: JsonObject, userSaid: (String) -> Boolean): Step = Step.Ask("Show it?") {
+                delay(40_000)
+                ToolResult.done("Shown.")
+            }
+        }
+        val r = ToolRouter(phone, realGuard(), broker, Ledger(clock), backgroundScope, skills = listOf(vaultLike))
+        val id = r.execute(call("vault_show")).data!!.str("confirmation_id")!!
+        val waiter = async { r.awaitConfirmation(id) }
+        broker.noteUserTranscript("yes")
+        val confirmed = r.execute(call("confirm_action", """{"confirmation_id":"$id"}"""))
+        assertEquals(confirmed.summary, ToolStatus.DONE, confirmed.status)
+        assertEquals("the hold's own timer must not call it unanswered", ToolStatus.DONE, waiter.await().status)
     }
 
     @Test fun declarationsMatchRouter() {
