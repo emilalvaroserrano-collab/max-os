@@ -424,7 +424,7 @@ Enhance the existing orb. Do not build a second overlay.
 - [ ] Handle screen rotation.
 - [ ] Handle keyboard appearance.
 - [ ] Handle fullscreen applications.
-- [ ] Prevent duplicate orb instances.
+- [x] Prevent duplicate orb instances. (Pixel 8 AVD cycle test)
 
 Orb states:
 
@@ -629,17 +629,17 @@ Existing components:
 - [ ] Verify foreground service startup.
 - [ ] Verify foreground service shutdown.
 - [ ] Verify persistent service notification.
-- [ ] Verify AccessibilityService lifecycle.
-- [ ] Verify overlay service lifecycle.
+- [x] Verify AccessibilityService lifecycle. (enable/disable binds/unbinds cleanly)
+- [x] Verify overlay service lifecycle. (orb+chip windows removed when the service stops)
 - [ ] Verify microphone service lifecycle.
 - [ ] Verify live-session lifecycle.
-- [ ] Prevent duplicate service instances.
+- [x] Prevent duplicate service instances. (one ServiceRecord after repeated cycles)
 - [ ] Prevent duplicate model sessions.
 - [ ] Prevent duplicate audio streams.
 - [ ] Prevent leaked coroutine scopes.
 - [ ] Prevent leaked accessibility-node references.
 - [ ] Prevent leaked activity references.
-- [ ] Prevent leaked overlay windows.
+- [x] Prevent leaked overlay windows. (exactly orb+chip, removed on disable)
 
 ## 16.2 Android Runtime Conditions
 
@@ -647,7 +647,7 @@ Existing components:
 - [ ] Test screen unlock.
 - [ ] Test application backgrounding.
 - [ ] Test application foregrounding.
-- [ ] Test process termination.
+- [x] Test process termination. (force-stop makes Android disable accessibility; relaunch does not rebind on its own)
 - [ ] Test low-memory conditions.
 - [ ] Test device rotation.
 - [ ] Test incoming phone calls.
@@ -658,7 +658,7 @@ Existing components:
 - [ ] Test permission revocation.
 - [ ] Test battery-saver mode.
 - [ ] Test application upgrades.
-- [ ] Test service restart.
+- [x] Test service restart. (re-enabling restores one bound service and the orb)
 - [ ] Restore authorized sessions only when appropriate.
 - [ ] Prevent unexpected execution after session termination.
 
