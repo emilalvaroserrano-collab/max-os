@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.maxos.app.BuildConfig
 import com.maxos.app.R
 import com.maxos.app.audio.AudioEngine
+import com.maxos.app.observer.ObserverHub
 import com.maxos.app.storage.AppMapStore
 import com.maxos.app.storage.ControlMode
 import com.maxos.app.storage.ThinkingStyle
@@ -317,8 +318,10 @@ fun SettingsScreen(
             }
         }
 
-        Section("Developer") {
-            LinkRow("MAX Capability Observer", "Locked", onOpenObserver)
+        if (ObserverHub.enabled) {
+            Section("Developer") {
+                LinkRow("MAX Capability Observer", "Locked", onOpenObserver)
+            }
         }
 
         Section("About") { LinkRow("About Max OS", "", onOpenAbout) }

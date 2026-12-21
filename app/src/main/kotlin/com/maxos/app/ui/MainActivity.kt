@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.maxos.app.access.MaxOsAccessibilityService
 import com.maxos.app.core.AgentStateHolder
+import com.maxos.app.observer.ObserverHub
 import com.maxos.app.service.MaxOsForegroundService
 import com.maxos.app.storage.AgentSettings
 import com.maxos.app.storage.ControlMode
@@ -237,7 +238,7 @@ class MainActivity : ComponentActivity() {
                 onOpenStudio = { studioOpen = true },
                 onOpenVault = { page = Page.VAULT },
                 onOpenBrains = { page = Page.BRAINS },
-                onOpenObserver = { page = Page.OBSERVER },
+                onOpenObserver = { if (ObserverHub.enabled) page = Page.OBSERVER },
                 onShutdown = {
                     setWakeWord(false)
                     if (state.active) MaxOsForegroundService.stop(this)
@@ -253,7 +254,7 @@ class MainActivity : ComponentActivity() {
         } else if (page == Page.BRAINS) {
             BackHandler { page = Page.SETTINGS }
             BrainsScreen { page = Page.SETTINGS }
-        } else if (page == Page.OBSERVER) {
+        } else if (page == Page.OBSERVER && ObserverHub.enabled) {
             BackHandler { page = Page.SETTINGS }
             ObserverScreen { page = Page.SETTINGS }
         } else if (codeOpen) {

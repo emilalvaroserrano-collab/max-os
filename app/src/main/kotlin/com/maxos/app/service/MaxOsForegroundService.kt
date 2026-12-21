@@ -226,7 +226,7 @@ class MaxOsForegroundService : LifecycleService() {
             memory = memory,
             conversation = conversation,
             actionDelay = { settings.actionDelayMs },
-            observerLedger = ObserverHub.ledger(this),
+            observerLedger = if (ObserverHub.enabled) ObserverHub.ledger(this) else null,
             observerModel = { ObserverHub.modelAllowed(this) },
             onObserverStatus = ObserverHub::setStatus,
             skills = phoneSkills(

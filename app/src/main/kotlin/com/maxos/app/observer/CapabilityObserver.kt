@@ -1,6 +1,7 @@
 package com.maxos.app.observer
 
 import android.content.Context
+import com.maxos.app.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -128,6 +129,12 @@ class CapabilityObserver(
 
 /** One ledger, access gate and status per app process, shared by sessions and the Settings page. */
 object ObserverHub {
+    /**
+     * Debug and staging builds only. It keeps redacted excerpts of failing turns, so a release
+     * build must never construct the ledger, run the observer or show its page.
+     */
+    val enabled: Boolean get() = BuildConfig.DIAG
+
     @Volatile private var ledger: CapabilityLedger? = null
 
     @Volatile private var gate: ObserverAccess? = null

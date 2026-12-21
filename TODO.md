@@ -210,6 +210,13 @@ Action ring buffer (200; redacted args, no screen or typed text in release). Usa
 - `AudioRecord` `VOICE_COMMUNICATION` 16 kHz mono PCM16 + AEC/NS/AGC effects; `AudioTrack` 24 kHz, usage `VOICE_COMMUNICATION`, `MODE_IN_COMMUNICATION`; jitter buffer 60–120 ms.
 - `interrupted` → flush ≤ 100 ms. Audio focus (calls), BT/wired route changes, amplitude streams for the orb.
 
+### 5.11 Capability Observer (debug/staging only)
+Silent developer tool that records capability gaps (failed or unknown tools, missing access, hand-offs, "I can't", success claimed with no tool run) in an app-private SQLite backlog with occurrence counts and history.
+- **Never in release.** `ObserverHub.enabled` is `BuildConfig.DIAG`; release builds don't build the ledger, don't run the observer and don't show the Settings row or page. The observer stores redacted excerpts of user turns, which the memory rule (no conversations) forbids for users.
+- Input is tool name, status and our summary only, never arguments; phone-tool summaries are masked; it pauses while the phone is locked or a private screen is up.
+- Only turns with a local signal reach a model: redacted, through the Operator brain (the gateway model if one is set up, else the built-in text model). A switch on its page turns the model off (local rules only).
+- The report sits behind a PBKDF2 developer code (wrong codes back off and the lock survives restarts; an unlock lasts 15 min, in memory only). Exports go to the clipboard or the public Download folder, so treat them as shareable.
+
 ---
 
 ## 6. System instruction (draft v1)
