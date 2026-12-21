@@ -342,6 +342,14 @@ See [development.md](development.md) and [the release decision](docs/agent-relea
 - [ ] Test with sandbox accounts and real devices. Verify account binding, outcome reconciliation, reboot, capture refusal, performance and accessibility across the device matrix.
 - [ ] Complete cross-skill dependency planning, durable provider receipts, learning and route recovery, then meet the release gates in development.md.
 
+### M8 follow-ups (web-os review)
+
+- [ ] Add `docs/agent-release.md`: release decision and scope (supervised vs restricted), build differences, tool/permission matrix, and the disposable-device/emulator test procedure. Fix the links from `README.md:140`, `development.md:21` and `TODO.md`.
+- [ ] Wire the `restricted` build type into verification and CI: run `:app:lintRestricted` and `:app:assembleRestricted` (plus unit tests for the restricted path/variant if added), and assert the merged manifest/APK excludes accessibility service, Shizuku/Power input, debug `ToolReceiver`, `ReminderReceiver`, telephony/camera/location permissions.
+- [ ] Test the R8-minified restricted APK on an English API 37.2 emulator/device: onboarding without phone control, no accessibility/specialUse prompts, voice/text/skills smoke test, no crash from minification.
+- [ ] Run and document real-device checks for stale-screen rejection, mode switches stopping work, confirmation expiry/single-use, effect-journal review, takeover/steer, overlay, and the `specialUse` foreground service declaration.
+- [ ] Align remaining legacy "full control"/"autonomous" wording in comments and docs with the GUIDE/DIRECT/APPROVAL model, and confirm UI/README/development.md agree.
+
 ## 8. Verify before/while coding
 - Exact Bidi wire shapes (from §1 captures), including how a single snapshot image is best sent.
 - Whether Live 1 supports `NON_BLOCKING` function calls on Bidi (design works without it).
