@@ -1,5 +1,6 @@
 package com.maxos.app.agent
 
+import com.maxos.app.BuildConfig
 import com.maxos.app.coworkers.ScreenFormatter
 import com.maxos.app.coworkers.UiNode
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -12,7 +13,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import com.maxos.app.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue

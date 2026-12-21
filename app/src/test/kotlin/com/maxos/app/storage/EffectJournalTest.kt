@@ -37,7 +37,10 @@ class EffectJournalTest {
             assertTrue(original.needsReview.value)
         }
         val restarted = open()
-        val blocked = restarted.run { calls++; ToolResult.done("unexpected") }
+        val blocked = restarted.run {
+            calls++
+            ToolResult.done("unexpected")
+        }
         assertEquals(ToolStatus.BLOCKED, blocked.status)
         restarted.reviewed()
         assertEquals(1, calls)

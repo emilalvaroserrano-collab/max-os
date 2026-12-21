@@ -22,7 +22,6 @@ class ObserverRetention(private val prefs: SharedPreferences) {
         private const val KEY = "retention_days"
         private const val FILE = "maxos_observer"
 
-        fun open(context: Context): ObserverRetention =
-            ObserverRetention(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE))
+        fun open(context: Context): ObserverRetention = ObserverRetention(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE))
     }
 }

@@ -556,11 +556,16 @@ class ToolRouter(
                     currentCoroutineContext().ensureActive()
                     when {
                         !permitted(call.name) -> modeBlocked()
+
                         call.name != "set_alarm" && !canConfirm() -> ToolResult.blocked("Unlock the phone and return control first.")
+
                         broker.hasPending() -> waiting()
+
                         step is Step.Ask -> hold(HeldAction(call.name, emptyMap(), step.question, step.approveTap), step.run)
+
                         step is Step.Run && call.name == "calendar" && call.args.str("action") == "add" && effects != null ->
                             effects.run(EffectRequest(tool = "calendar.add", expected = "calendar event added"), step.run)
+
                         else -> (step as Step.Run).run()
                     }
                 }

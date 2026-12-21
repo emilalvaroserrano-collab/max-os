@@ -24,6 +24,7 @@ interface CapabilityDb {
     fun update(r: CapabilityRecord)
     fun addEvent(e: CapabilityEvent)
     fun events(rowId: Long): List<CapabilityEvent>
+
     /** Removes closed records updated before [cutoff] together with their history. */
     fun deleteClosedBefore(cutoff: Long)
     fun clear()

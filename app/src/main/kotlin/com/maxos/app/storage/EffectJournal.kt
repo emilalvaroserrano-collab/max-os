@@ -114,8 +114,7 @@ class EffectJournal(
 
     fun reviewRequired() = ToolResult.blocked("Check the previous action in its app, then review the interruption in Max settings.")
 
-    private fun update(id: String, state: EffectState, observed: String?): List<EffectRecord> =
-        records.map { if (it.id == id) it.copy(state = state, observed = observed) else it }
+    private fun update(id: String, state: EffectState, observed: String?): List<EffectRecord> = records.map { if (it.id == id) it.copy(state = state, observed = observed) else it }
 
     private suspend fun commit(next: List<EffectRecord>, updateReview: Boolean = true): Boolean {
         val pruned = prune(next)
@@ -149,8 +148,7 @@ class EffectJournal(
 
         internal fun encodeRecords(records: List<EffectRecord>): String = JSON.encodeToString(LIST, records)
 
-        internal fun decodeRecords(raw: String): List<EffectRecord> =
-            runCatching { JSON.decodeFromString(LIST, raw) }.getOrDefault(emptyList())
+        internal fun decodeRecords(raw: String): List<EffectRecord> = runCatching { JSON.decodeFromString(LIST, raw) }.getOrDefault(emptyList())
 
         /**
          * Records from disk. A PENDING record means the process stopped mid-effect, and a marker

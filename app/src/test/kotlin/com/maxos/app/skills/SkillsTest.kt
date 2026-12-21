@@ -1,5 +1,6 @@
 package com.maxos.app.skills
 
+import com.maxos.app.BuildConfig
 import com.maxos.app.access.Shot
 import com.maxos.app.agent.ConfirmationBroker
 import com.maxos.app.agent.FakePhone
@@ -27,7 +28,6 @@ import kotlinx.serialization.json.JsonObject
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
-import com.maxos.app.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
