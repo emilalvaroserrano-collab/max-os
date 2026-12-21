@@ -2,7 +2,7 @@
 
 **Goal.** Let someone speak or type a goal, watch Max work across Android apps, correct it mid-task, and stop it immediately. Max must show what changed, what still needs approval, and what it could verify.
 
-**Status.** Supervised evaluation in development against `0.7.3` at `b5ee103`. No production readiness score or benchmark result is implied. [TODO.md](TODO.md) remains the build specification, including §§4–6 and the open M1–M7 device checks. Use this plan to sequence changes. Close a checkbox only with a reviewed change and test evidence. Update corresponding TODO items when implementation lands.
+**Status.** Supervised evaluation in development on the `web-os` branch against `0.7.3` (versionCode 11). No production readiness score or benchmark result is implied. [TODO.md](TODO.md) remains the build specification, including the open M18–M20 device, signing and release checks. [docs/agent-release.md](docs/agent-release.md) covers build types, verification commands, release and rollback. Close a checkbox only with a reviewed change and test evidence. Update corresponding TODO items when implementation lands.
 
 ## Product reference and first release
 
@@ -25,8 +25,11 @@ The [release decision and test procedure](docs/agent-release.md) cover the new r
 | Screen control | Serialized actions check the observed generation, window geometry and targets. Stale actions return `stale_screen`. | Exercise custom views, display changes and nested gesture fallbacks on devices. |
 | Live steering | Three modes, approval expiry, duplicate call rejection and task replacement with a new revision. | Measure speech interruption and cancellation under real network load. |
 | Goal evidence | Up to eight ordered visible checks. SMS previews can bind exact text to the latest masked email. | General dependency planning, independent account checks, semantic verification and provider reconciliation. |
-| Restart | Encrypted activity metadata, expired holds and a pending marker for tracked actions. Scheduled jobs prompt for review. | Persist authoritative receipts and remaining deadlines. Test process death, reboot, time changes and route learning. |
-| Measurement | Observation and decision timing, p95, persistent estimated spending and an emulator smoke test. | Complete per-route costs, physical device benchmarks and distribution review. |
+| Restart | Encrypted activity metadata, expired holds and a structured write-ahead effect journal (`PENDING`/`COMPLETED`/`FAILED`/`UNCERTAIN`, expected/observed outcomes, legacy migration, bounded history). Scheduled jobs prompt for review. | Reconcile pending effects against device state and persist provider receipts. Test process death, reboot, time changes and route learning. |
+| Goal evidence | Up to eight ordered visible checks with `control`, `text` and `absent` kinds. SMS previews can bind exact text to the latest masked email. Volatile clock/countdown/progress labels are ignored on plain labels. | General dependency planning, independent account checks, semantic verification and provider reconciliation. |
+| Diagnostics | Observer SQLite gaps with retention (7/30/90 days or keep all), text/JSON export, clipboard copy and auto-prune; SpeedLog reports p50/p90/p95/p99. | Device latency measurements, sustained-session telemetry and final benchmark report. |
+| Tests | JVM unit tests for every build type (including restricted capability defaults), 9 Studio JS renderer tests, and an emulator instrumentation suite (onboarding, encrypted storage, accessibility service registration) wired into CI. | Device-matrix, real-speech and sustained-session tests; restricted-package instrumentation. |
+| Measurement | Observation and decision timing, p50/p95/p99, persistent estimated spending and an emulator smoke test. | Complete per-route costs, physical device benchmarks and distribution review. |
 
 ## Distribution decision
 
@@ -153,8 +156,9 @@ Run from the repository root with the toolchain in [AGENTS.md](AGENTS.md). The f
 ```sh
 node --test app/src/test/js/*.test.mjs
 ./gradlew :app:ktlintCheck :app:detekt :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
+./gradlew :app:lintRestricted :app:testRestrictedUnitTest :app:assembleRestricted :app:assembleStaging :app:assembleRelease
 ./gradlew :app:testDebugUnitTest --tests "com.maxos.app.coworkers.OperatorTest"
-./gradlew :app:assembleStaging :app:assembleRestricted
+./gradlew :app:connectedDebugAndroidTest   # with an unlocked emulator/device attached
 ```
 
 ### Rollout and rollback
