@@ -2,7 +2,7 @@
 
 Max OS is a voice- and text-operated Android agent (package `com.maxos.app`) driven by an
 accessibility service. It is built with Kotlin, Jetpack Compose and a single Gradle module (`:app`).
-The `web-os` branch carries the production-hardening milestones tracked in [TODO.md](../TODO.md).
+The `web-os` branch carries the production-hardening milestones tracked in [the production checklist](production-checklist.md).
 
 ## Build types
 
@@ -98,7 +98,7 @@ tap.
 - Live captions are optional and toggled from the orb bar (on by default; the toggle is kept
   across configuration changes). Captions show streamed user and MAX transcript fragments and
   split into short rows on pauses or word limits. A persisted caption preference and
-  automatic caption dismissal remain open items in TODO.md.
+  automatic caption dismissal remain open items in the production checklist.
 
 ## Observer diagnostics
 
@@ -125,7 +125,7 @@ The Capability Observer lives under Settings › Developer and is locked by defa
 - CI is configured to run instrumentation on an API 35 `google_apis` x86_64 emulator.
 - Physical-device testing (Pixel, Samsung, another OEM, lower-memory devices across API
   levels), sustained 15/30/60-minute voice and phone-use sessions, and real-speech latency
-  measurements have **not** been completed in this environment. They remain open in TODO.md
+  measurements have **not** been completed in this environment. They remain open in the production checklist
   until run on hardware.
 - Signed release APK/AAB artifacts are not produced without the operator's keystore; CI
   verifies unsigned release output and R8 mapping generation.

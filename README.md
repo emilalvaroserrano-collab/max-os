@@ -2,7 +2,7 @@
 
 A voice-operated Android agent with phone control, Max Browser, Gmail, Vault, OpenCode model gateway, Studio, coding sandboxes, and production hardening — **pure Kotlin + Jetpack Compose**, minSdk 26, targetSdk 35.
 
-The spec and roadmap are in [TODO.md](TODO.md).
+The spec and roadmap are in [TODO.md](TODO.md). Production completion evidence (M9–M20) is tracked in [docs/production-checklist.md](docs/production-checklist.md).
 
 ---
 

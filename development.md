@@ -2,7 +2,7 @@
 
 **Goal.** Let someone speak or type a goal, watch Max work across Android apps, correct it mid-task, and stop it immediately. Max must show what changed, what still needs approval, and what it could verify.
 
-**Status.** Supervised evaluation in development on the `web-os` branch against `0.7.3` (versionCode 11). No production readiness score or benchmark result is implied. [TODO.md](TODO.md) remains the build specification, including the open M18–M20 device, signing and release checks. [docs/agent-release.md](docs/agent-release.md) covers build types, verification commands, release and rollback. Close a checkbox only with a reviewed change and test evidence. Update corresponding TODO items when implementation lands.
+**Status.** Supervised evaluation in development on the `web-os` branch against `0.7.3` (versionCode 11). No production readiness score or benchmark result is implied. [TODO.md](TODO.md) remains the build specification; the [production checklist](docs/production-checklist.md) tracks the open M18–M20 device, signing and release checks. [docs/agent-release.md](docs/agent-release.md) covers build types, verification commands, release and rollback. Close a checkbox only with a reviewed change and test evidence. Update corresponding TODO items when implementation lands.
 
 ## Product reference and first release
 
