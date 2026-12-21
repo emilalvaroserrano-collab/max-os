@@ -1,6 +1,6 @@
 # Max OS
 
-A voice-operated Android agent with phone control, Max Browser, Gmail, Vault, OpenCode model gateway, Studio, coding sandboxes, and production hardening — **pure Kotlin + Jetpack Compose**, minSdk 26, targetSdk 35.
+A voice-operated Android agent with phone control, Max Browser, Gmail, Vault, multiple AI providers, Studio, web code projects, and production hardening — **pure Kotlin + Jetpack Compose**, minSdk 26, targetSdk 35.
 
 The spec and roadmap are in [TODO.md](TODO.md).
 
@@ -49,11 +49,10 @@ compatibility, known limitations and release/rollback steps are documented in
 | **Share screen** | On Android 11+, choose Share screen and confirm, then switch apps. The red dot marks sharing. Changed screenshots and on-device OCR (ML Kit) are sent about every 2 s for at most 5 minutes. Private screens are skipped. End share stops the feed. Camera is separate. |
 | **Guide** | With Action trail enabled, ask Max to point out a visible control. A temporary outline and short hint appear without tapping. Under Settings → Working together, adjust the pause before actions or save custom instructions for future unlocked sessions. |
 | **Continue a voice conversation** | Unlocked voice sessions keep recent turns, a short summary, paused task descriptions and a resumption handle encrypted on this phone. Text-started sessions skip this store. **Clear conversation** ends the associated voice session and deletes its local history. Auto-clear is checked when starting an unlocked voice session. Approvals never carry over. |
-| **Code & Studio** | Build/fixed code with coding sub-model via gateway `BrainRole.CODING`. Open a code project in Max Studio. Run/Test code in sandbox (Web/Termux/Python). Export as zip or share. |
+| **Code & Studio** | Build or fix code with the Coding model. Web projects preview in Max Studio; other kinds are saved, not run. Export as zip or share. |
 | **Vault** | Passwords sealed with an Android Keystore key. Every save, fill, show, delete and import asks for your fingerprint, face or screen lock; a phone without a screen lock is refused. Import a Chrome, Bitwarden, 1Password or LastPass CSV, then delete the file. Max fills only password boxes and never sends a value to the model; "show" draws it for 30 seconds in a screenshot-blocked window. |
 | **Gmail** | Installed-app OAuth 2.0 with PKCE (no client secret). Encrypted `TokenStore`. One-time verifier/state. Redirect `com.maxos.app:/oauth2redirect`. Token refresh/retry on 401. Best-effort revocation. Attachment staging store (app-private, safe names, 8 MB/5 files). Multipart drafts. `email_send` always `Step.Ask` with recipient/subject read aloud. |
 | **Browser** | Multi-WebView `BrowserSession` (up to 5 tabs, cookie jar, auto-inject fixed `agent.js`, renderer-gone recovery, SSL cancel). Async `evaluateJavascript` bridge. Encrypted browser stores. Auto-hide address chrome. History overlay. Caption/activity chip. DuckDuckGo search. |
-| **OpenCode gateway** | Model gateway via Termux; provider keys stay in OpenCode. Non-voice roles route via `BrainRole`/`ModelRoles`/`RoleRouting`. Unknown price is paid. Model switch/quota events recorded in Ledger without secrets. |
 | **Studio** | Max's own canvas, offline and JSON-only (the model never sends code). Drawings appear stroke by stroke (`studio_draw`, fix with `studio_edit`, check with `studio_look`); 3D scenes pop in and rotate under your finger (three.js bundled, GLB export); AI images reveal sketch → block-in → paint and are tagged "Made with AI"; documents, sheets (working formulas) and slides save as real DOCX, XLSX, PPTX, PDF or CSV on the phone, or to Drive as Google Docs/Sheets/Slides. Files go to Pictures, Documents or Download › Max Studio. |
 | **GameRunner** | Vision + touch in slow/turn-based games. Model perceives via `look_at_screen` and issues `tap_xy`/`swipe` actions. Progress reported as Max OS updates; user can say "stop" to cancel. |
 | **Capability Observer** | Developer tool, locked by default (Settings → Developer). With a short-lived code gate, it silently notes when a request ends in "I can't" or a tool fails, and records the gap locally in SQLite — nothing is sent or changed during the conversation. The report lists gaps by priority and status with a history, so you can decide what to build next. |
@@ -66,50 +65,18 @@ compatibility, known limitations and release/rollback steps are documented in
 
 ---
 
-## Termux + OpenCode Gateway (Advanced)
+## AI Providers
 
-> **Note:** The OpenCode gateway via Termux is an **optional advanced feature**. If Termux is not installed or the gateway is unavailable, the app automatically falls back to the built-in `GeminiTextBrain` — all core voice agent functionality works without it.
+Settings › AI Providers. No Termux, terminal or local server is needed.
 
-### Manual Setup (Required for Gateway Features)
+- **Voice:** Gemini Live (default), OpenAI Realtime, or a private Realtime-compatible MAX-LIVE-1 endpoint.
+- **Text roles** (phone operator, vision, reasoning, observer, coding, fallback): Gemini, OpenAI, Anthropic Claude, OpenRouter, Groq, DeepSeek, xAI Grok, Mistral, Qwen, Kimi, GLM, MiniMax, or any OpenAI-compatible address (MOSS, Ollama, LM Studio, MLX, vLLM, custom).
+- **Save and test** loads a provider's model list; the picker is searchable and shows free, vision, tools and context size when the provider publishes them.
+- A failed model rests for 5 minutes and the Fallback is tried. **Free only** and **Private only** limit every role, the image maker and the voice session.
+- Keys are sealed with an Android Keystore key and sent only as headers to that provider's address; redirects are not followed. Plain HTTP is allowed only to addresses on your own network.
+- Usage and estimated cost per model are listed on the same screen and count toward the spending cap.
 
-To use the OpenCode gateway (model routing, quota management, coding sub-model), you must set up Termux on your Android device:
-
-| Step | Action |
-|---|---|
-| **1. Install Termux** | Termux is not included with Android. Install from [F-Droid](https://f-droid.org/packages/com.termux/) or the Google Play Store (package name: `com.termux`). |
-| **2. Install OpenCode in Termux** | In Termux run `pkg install opencode`. The Termux package supplies `opencode` on aarch64 and x86_64; this is the command Max copies when Termux is missing. |
-| **3. Start the OpenCode server** | In Termux: `opencode serve --hostname 127.0.0.1 --port 4096` <br><br>Or: `opencode serve` (defaults to 127.0.0.1:4096) |
-| **4. Grant needed permissions** | Termux may ask for storage/access permissions. Accept them so the bootstrap script can operate. |
-| **5. (Optional) PIN the APK checksum** | Set `TERMUX_APK_SHA256` Gradle property to verify the Termux APK hash, or leave empty to disable verification. |
-
-### How It Works
-
-- The app (`Termux.kt`, `GatewayRuntime.kt`) sends a `RUN_COMMAND` intent to Termux to start the OpenCode server
-- The server listens on `127.0.0.1:4096` and handles `code_task`, `code_run`, `code_test`, etc. via the gateway
-- If the server is unavailable, `GatewayOperatorBrain` falls back to `GeminiTextBrain` with reduced capabilities (no model routing, no quota tracking)
-- The `OPENCODE_SERVER_PASSWORD` is stored in Android Keystore via `SecureApiKeyStore`
-
-### If You Don't Want to Use the Gateway
-
-- Simply ignore these steps — the app works fully with the built-in text model
-- All voice agent features (phone control, browser, Gmail, Studio, Vault, GameRunner) work without OpenCode gateway
-- The gateway only adds: coding sub-model routing, model switching on quota, and advanced studio capabilities
-
-### Troubleshooting
-
-| Problem | Likely Cause | Fix |
-|---|---|---|
-| `"OpenCode is not reachable. Start it in termux first."` | Termux/OpenCode server not running | Open Termux, run `opencode serve` |
-| `Verification failed: pinned APK SHA-256 mismatch` | Termux APK hash doesn't match build config | Either omit `-PtermuxApkSha256` or provide the correct 64-char hash |
-| `Missing server password` | Session never started | Run `opencode serve` at least once; the app stores the password after first start |
-| `opencode: command not found` | OpenCode not installed in Termux | Run `pkg install opencode` in Termux |
-
-### Security Notes
-
-- The OpenCode server runs **locally** on the device via Termux — no data leaves the phone
-- Provider API keys stay in Android Keystore; the gateway only forwards prompts/reponses
-- The bootstrap script (`opencode-bootstrap.sh`) is shipped with the app and **never** has model or network content appended
-- Fallback to `GeminiTextBrain` is automatic if the gateway is unavailable — no action required by the user
+Code projects: web projects build and preview on the phone. Python, Node and shell projects are written and saved but not run.
 
 ---
 

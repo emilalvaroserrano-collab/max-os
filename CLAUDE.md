@@ -65,15 +65,15 @@ scripts/build-studio3d.sh                     # rebuild the bundled three.js sub
 ## Conventions that bite
 
 - White-label: nothing user-visible says "Gemini", "Google", "AI Studio" or "API key" except the disclosure and accessibility strings (`BrandTest` scans `strings.xml` and literals in `ui/`, `overlay/`, `service/`, `core/`, `audio/`). Voice names, provider voice IDs and personas live only in `voice/Voice`.
-- The API key goes only in the `x-goog-api-key` header, never URLs or logs. `Ledger` stores redacted args (name + length); keep that for new tools. Log through `core/DiagLog`, which is silent unless `BuildConfig.DIAG`.
+- Provider keys go only in request headers (`x-goog-api-key`, `Authorization`, `x-api-key`), never URLs or logs. `Ledger` stores redacted args (name + length); keep that for new tools. Log through `core/DiagLog`, which is silent unless `BuildConfig.DIAG`.
 - `look_at_screen` and `watch` frames pass the protected-screen refusals (secure, password, banking, wallet, health, Max OS settings) before OCR or sending; keep that ordering.
 - Memory notes are saved only on the user's explicit request, never secrets or conversations.
 - Time-dependent classes take `clock: () -> Long`. Prefer small fakes (`AudioIO`, `LiveBackend`, `FakePhone`) over Robolectric.
 
 ## Docs and workflow
 
-- `TODO.md` is the completion directive (milestones M9–M20), developed on `web-os`. Tick a box only with real verification evidence; do not add a second Operator, router, observer, voice engine, orb or persistence layer.
-- `docs/agent-release.md` covers build types, release and rollback; `development.md` the production plan; `README.md` features and Termux setup.
+- `TODO.md` is the current development list (sections 1–14), developed on `web-os`; the earlier M9–M20 list and its evidence are in git history. Tick a box only with real verification evidence; do not add a second Operator, router, observer, voice engine, orb or persistence layer.
+- `docs/agent-release.md` covers build types, release and rollback; `development.md` the production plan; `README.md` features and AI Providers.
 - `§5.x` and `A1–A7` tags in code comments refer to an earlier spec that is no longer in the repo.
-- `AGENTS.md` has more per-component detail but is older: its milestone references and "no `androidTest` suite" are out of date.
+- `AGENTS.md` has more per-component detail but is older: its milestone references, gateway notes and "no `androidTest` suite" are out of date.
 - Commit style: `M<n>: …` for milestone work.
