@@ -55,6 +55,7 @@ import com.maxos.app.observer.GapStatus
 import com.maxos.app.observer.ObserverAccess
 import com.maxos.app.observer.ObserverHub
 import com.maxos.app.observer.ObserverLocked
+import com.maxos.app.observer.ObserverRetention
 import com.maxos.app.observer.ObserverSession
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -145,6 +146,8 @@ private fun UnlockedPanel(session: ObserverSession, onLocked: () -> Unit) {
     var useModel by remember { mutableStateOf(ObserverHub.modelAllowed(context)) }
     var editing by remember { mutableStateOf<CapabilityRecord?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
+    val retention = remember { ObserverRetention.open(context) }
+    var retentionDays by remember { mutableStateOf(retention.days()) }
 
     suspend fun refresh() {
         try {
@@ -158,6 +161,11 @@ private fun UnlockedPanel(session: ObserverSession, onLocked: () -> Unit) {
 
     // Live: any write to the database bumps the version, and the open report follows it.
     LaunchedEffect(version, status) { refresh() }
+
+    // Retention runs when the page opens and whenever the period changes. Removing records bumps version, so the report refreshes.
+    LaunchedEffect(session, retentionDays) {
+        runCatching { withContext(Dispatchers.IO) { reports.pruneClosed(session, retentionDays) } }.onFailure { onLocked() }
+    }
 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("MAX Capability Observer", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
@@ -175,6 +183,20 @@ private fun UnlockedPanel(session: ObserverSession, onLocked: () -> Unit) {
             ObserverHub.setModelAllowed(context, on)
         }
         Note("When on, only turns that look like a failure are sent, redacted, to the same text model Max already uses. When off, only local rules run.")
+        Text("Keep resolved records", style = MaterialTheme.typography.bodyLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(7 to "7 days", 30 to "30 days", 90 to "90 days", ObserverRetention.KEEP_ALL to "Keep all").forEach { (days, label) ->
+                if (retentionDays == days) {
+                    Button(onClick = {}) { Text(label) }
+                } else {
+                    OutlinedButton(onClick = {
+                        retention.setDays(days)
+                        retentionDays = days
+                    }) { Text(label) }
+                }
+            }
+        }
+        Note("Resolved or dismissed records older than this are removed when this page opens. Open gaps are never removed.")
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = { scope.launch { refresh() } }) { Text("Refresh") }

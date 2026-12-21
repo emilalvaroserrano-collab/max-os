@@ -98,6 +98,15 @@ class SqliteCapabilityDb(context: Context) :
         }.toList()
     }
 
+    override fun deleteClosedBefore(cutoff: Long) {
+        val where = "status IN (?, ?, ?) AND updated_at < ?"
+        val args = arrayOf(GapStatus.RESOLVED.name, GapStatus.VERIFIED.name, GapStatus.DISMISSED.name, cutoff.toString())
+        writableDatabase.transaction {
+            delete(EVENTS, "capability_id IN (SELECT id FROM $TABLE WHERE $where)", args)
+            delete(TABLE, where, args)
+        }
+    }
+
     override fun clear() {
         writableDatabase.transaction {
             delete(EVENTS, null, null)

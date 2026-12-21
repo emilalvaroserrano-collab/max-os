@@ -22,6 +22,11 @@ class MemoryCapabilityDb : CapabilityDb {
         events += e
     }
     override fun events(rowId: Long) = events.filter { it.rowId == rowId }
+    override fun deleteClosedBefore(cutoff: Long) {
+        val removed = rows.values.filter { !it.status.unresolved && it.updatedAt < cutoff }.map { it.rowId }.toSet()
+        rows.keys.removeAll(removed)
+        events.removeAll { it.rowId in removed }
+    }
     override fun clear() {
         rows.clear()
         events.clear()

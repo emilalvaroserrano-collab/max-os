@@ -24,6 +24,8 @@ interface CapabilityDb {
     fun update(r: CapabilityRecord)
     fun addEvent(e: CapabilityEvent)
     fun events(rowId: Long): List<CapabilityEvent>
+    /** Removes closed records updated before [cutoff] together with their history. */
+    fun deleteClosedBefore(cutoff: Long)
     fun clear()
 }
 
@@ -110,6 +112,17 @@ class CapabilityLedger(private val db: CapabilityDb, private val clock: () -> Lo
         db.addEvent(CapabilityEvent(rowId, now, "note", clean))
         bump()
         return null
+    }
+
+    /** Removes resolved, verified or dismissed records older than [cutoff] and their history. */
+    @Synchronized
+    fun pruneClosed(cutoff: Long): Int {
+        val closed = db.all().count { !it.status.unresolved && it.updatedAt < cutoff }
+        if (closed > 0) {
+            db.deleteClosedBefore(cutoff)
+            bump()
+        }
+        return closed
     }
 
     @Synchronized

@@ -128,6 +128,26 @@ class CapabilityLedgerTest {
         assertTrue(text.trimEnd().endsWith("END OF REPORT\n" + "=".repeat(60)))
     }
 
+    @Test fun retentionRemovesOnlyOldClosedRecordsAndTheirHistory() {
+        val day = 24 * 60 * 60 * 1000L
+        val old = ledger.record(obs("old-resolved", missing = "Old solved thing"))
+        ledger.setStatus(old.rowId, GapStatus.RESOLVED, "fixed")
+        val dismissed = ledger.record(obs("dismissed", missing = "Not a real gap"))
+        ledger.setStatus(dismissed.rowId, GapStatus.DISMISSED, "by design")
+        val oldOpen = ledger.record(obs("old-open", missing = "Still open"))
+        now += 31 * day
+        val recent = ledger.record(obs("recent", missing = "Recently solved"))
+        ledger.setStatus(recent.rowId, GapStatus.RESOLVED, "fixed")
+        val removed = ledger.pruneClosed(now - 30 * day)
+        assertEquals(2, removed)
+        val ids = ledger.records().map { it.capabilityKey }
+        assertEquals(listOf("old-open", "recent"), ids)
+        assertTrue(ledger.events(old.rowId).isEmpty())
+        assertTrue(ledger.events(dismissed.rowId).isEmpty())
+        assertTrue(ledger.events(oldOpen.rowId).isNotEmpty())
+        assertEquals(0, ledger.pruneClosed(now - 30 * day))
+    }
+
     @Test fun emptyReportSaysSo() {
         assertTrue(CapabilityReport.render(emptyList(), "IDLE", now).contains("No capability gaps have been observed yet."))
     }
