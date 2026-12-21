@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain HTTP only so a model server on the user's own network can be reached. providers.Network limits
+     http to private hosts, and the browser refuses http pages. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

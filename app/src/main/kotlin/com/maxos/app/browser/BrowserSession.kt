@@ -10,6 +10,7 @@ import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -121,6 +122,12 @@ class BrowserSession(
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
             val target = request?.url?.toString() ?: return true
             return !BrowserRouter.isAllowedUrl(target)
+        }
+
+        /** Plain HTTP is allowed app-wide only for local model servers; the browser stays encrypted-only. */
+        override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+            if (request?.url?.scheme?.equals("http", ignoreCase = true) != true) return null
+            return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), "This page isn't encrypted, so it wasn't loaded.".byteInputStream())
         }
 
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {

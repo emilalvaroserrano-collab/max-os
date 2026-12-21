@@ -3,7 +3,7 @@
     <color name="ember">#FF8A3D</color>
 
     <style name="Theme.MaxOs" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/ink</item>
-        <item name="android:colorBackground">@color/ink</item>
+        <item name="android:windowBackground">@color/window</item>
+        <item name="android:colorBackground">@color/window</item>
     </style>
 </resources>

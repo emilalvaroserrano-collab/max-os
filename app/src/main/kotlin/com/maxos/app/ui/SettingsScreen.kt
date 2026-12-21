@@ -100,6 +100,7 @@ fun SettingsScreen(
     onClearConversation: () -> Unit = {},
     onOpenBrowser: () -> Unit = {},
     onOpenStudio: () -> Unit = {},
+    onOpenProviders: () -> Unit = {},
     onOpenVault: () -> Unit = {},
     onShutdown: () -> Unit = {},
     onOpenObserver: () -> Unit = {},
@@ -300,6 +301,7 @@ fun SettingsScreen(
         ConnectionsSection(onOpenAppSettings)
 
         Section("Account") {
+            LinkRow("AI Providers", "Models, keys and privacy limits", onOpenProviders)
             LinkRow("Service key", if (hasKey) "Saved on this phone" else "Not set", onOpenUsage)
             LinkRow("Usage", "", onOpenUsage)
         }

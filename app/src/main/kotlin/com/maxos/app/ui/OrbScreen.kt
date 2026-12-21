@@ -137,7 +137,7 @@ fun OrbScreen(
     val context = LocalContext.current
     val settings = remember(context) { AgentSettings(context) }
     var captions by remember { mutableStateOf(settings.captions) }
-    Column(modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 8.dp)) {
+    Column(modifier.fillMaxSize().readableWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Wordmark()
             Box(Modifier.weight(1f), Alignment.CenterEnd) { StatusPill(statusLabel(name, state)) }

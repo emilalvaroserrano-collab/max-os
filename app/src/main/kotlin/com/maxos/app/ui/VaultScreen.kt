@@ -62,7 +62,7 @@ fun VaultScreen(onBack: () -> Unit) {
             busy = false
         }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+    Column(Modifier.fillMaxSize().readableWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("Max Vault", style = MaterialTheme.typography.headlineSmall)
         Text("Saved passwords stay encrypted on this phone. Max never says them or sends them to a model.", style = MaterialTheme.typography.bodyMedium)
         Text("Saved (${labels.size}): ${labels.take(20).joinToString(", ")}", style = MaterialTheme.typography.bodyMedium)

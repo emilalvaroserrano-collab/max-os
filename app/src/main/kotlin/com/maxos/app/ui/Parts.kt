@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.maxos.app.R
 
 val CardShape = RoundedCornerShape(18.dp)
-val Hairline = BorderStroke(1.dp, MaxColors.hairline)
+val Hairline get() = BorderStroke(1.dp, MaxColors.hairline)
 
 @Composable
 fun ScreenHeader(title: String, onBack: () -> Unit) {

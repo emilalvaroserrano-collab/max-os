@@ -5,6 +5,7 @@ import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.media.AudioManager
 import android.net.Uri
@@ -43,6 +44,7 @@ import androidx.lifecycle.lifecycleScope
 import com.maxos.app.access.MaxOsAccessibilityService
 import com.maxos.app.access.ShizukuPower
 import com.maxos.app.core.AgentStateHolder
+import com.maxos.app.providers.ProviderSettings
 import com.maxos.app.service.MaxOsForegroundService
 import com.maxos.app.storage.AgentSettings
 import com.maxos.app.storage.ConversationStore
@@ -56,7 +58,9 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val bars = SystemBarStyle.dark(Color.TRANSPARENT)
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        MaxColors.use(light = night == Configuration.UI_MODE_NIGHT_NO)
+        val bars = if (MaxColors.light) SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT) else SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
         if (Build.VERSION.SDK_INT >= 31) splashScreen.setOnExitAnimationListener(::shrinkIntoOrb)
         com.maxos.app.connectors.OAuthRouter.handle(intent?.dataString)
@@ -70,7 +74,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Root(keys: SecureApiKeyStore) {
-        var hasKey by remember { mutableStateOf(keys.get() != null) }
+        var hasKey by remember { mutableStateOf(ProviderSettings.open(this).voiceReady()) }
         var hasMic by remember { mutableStateOf(granted(Manifest.permission.RECORD_AUDIO)) }
         var hasNotif by remember { mutableStateOf(notificationsGranted()) }
         val state by AgentStateHolder.state.collectAsStateWithLifecycle()
@@ -237,6 +241,7 @@ class MainActivity : ComponentActivity() {
                 onOpenBrowser = { browserUrl = "https://duckduckgo.com" },
                 onOpenStudio = { studioOpen = true },
                 onOpenVault = { page = Page.VAULT },
+                onOpenProviders = { page = Page.PROVIDERS },
                 onOpenObserver = { page = Page.OBSERVER },
                 onShutdown = {
                     setWakeWord(false)
@@ -276,6 +281,13 @@ class MainActivity : ComponentActivity() {
                     onboarded = true
                 }
             }
+        } else if (page == Page.PROVIDERS) {
+            val leave = {
+                hasKey = ProviderSettings.open(this).voiceReady()
+                page = Page.SETTINGS
+            }
+            BackHandler(onBack = leave)
+            ProvidersScreen(leave)
         } else if (page == Page.USAGE) {
             BackHandler { page = Page.SETTINGS }
             UsageScreen(
@@ -412,4 +424,4 @@ class MainActivity : ComponentActivity() {
     private fun notificationsGranted() = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)
 }
 
-private enum class Page { HOME, SETTINGS, USAGE, NOTES, ABOUT, LEGAL, DIAGNOSTICS, STUDIO, VAULT, OBSERVER }
+private enum class Page { HOME, SETTINGS, USAGE, NOTES, ABOUT, LEGAL, DIAGNOSTICS, STUDIO, VAULT, PROVIDERS, OBSERVER }
