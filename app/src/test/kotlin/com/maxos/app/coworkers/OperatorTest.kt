@@ -1,5 +1,6 @@
 package com.maxos.app.coworkers
 
+import com.maxos.app.BuildConfig
 import com.maxos.app.agent.ConfirmationBroker
 import com.maxos.app.agent.FakePhone
 import com.maxos.app.agent.Ledger
@@ -17,7 +18,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import com.maxos.app.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

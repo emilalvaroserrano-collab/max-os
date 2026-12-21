@@ -102,11 +102,14 @@ class TaskPlan(private val checks: List<GoalCheck>) {
             summary,
             buildJsonObject {
                 put("verified_steps", completed)
-                put("evidence_type", when (check.kind) {
-                    GoalKind.CONTROL -> "visible_control"
-                    GoalKind.TEXT -> "visible_text"
-                    GoalKind.ABSENT -> "absent_text"
-                })
+                put(
+                    "evidence_type",
+                    when (check.kind) {
+                        GoalKind.CONTROL -> "visible_control"
+                        GoalKind.TEXT -> "visible_text"
+                        GoalKind.ABSENT -> "absent_text"
+                    }
+                )
             }
         )
     }

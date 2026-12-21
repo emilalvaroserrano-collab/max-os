@@ -14,6 +14,7 @@ android {
         targetSdk = 35
         versionCode = 11
         versionName = "0.7.3"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // -Pabi=arm64-v8a builds a smaller APK for modern phones only.
         buildConfigField("boolean", "DIAG", "false")
         buildConfigField("boolean", "PHONE_CONTROL", "true")
@@ -116,6 +117,12 @@ dependencies {
     testImplementation(libs.turbine)
     testImplementation(libs.robolectric)
     testImplementation(libs.okhttp.mockwebserver)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.uiautomator)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
 }
 
 // Run as plain CLIs: their Gradle plugins lag behind AGP 9's built-in Kotlin.

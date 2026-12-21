@@ -1,10 +1,10 @@
 package com.maxos.app.core
 
+import com.maxos.app.BuildConfig
 import com.maxos.app.agent.ToolCall
 import com.maxos.app.agent.ToolResult
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import com.maxos.app.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assume.assumeTrue
