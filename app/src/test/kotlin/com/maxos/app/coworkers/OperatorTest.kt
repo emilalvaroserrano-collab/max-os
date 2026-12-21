@@ -1,6 +1,7 @@
 package com.maxos.app.coworkers
 
 import com.maxos.app.BuildConfig
+import com.maxos.app.storage.ControlMode
 import com.maxos.app.agent.ConfirmationBroker
 import com.maxos.app.agent.FakePhone
 import com.maxos.app.agent.Ledger
@@ -34,6 +35,8 @@ class OperatorTest {
     private lateinit var broker: ConfirmationBroker
     private lateinit var router: ToolRouter
 
+    private var mode = ControlMode.APPROVAL
+
     private fun TestScope.operator(thinkMs: Long = 0, vararg replies: String): Operator {
         val clock = { testScheduler.currentTime }
         val queue = ArrayDeque(replies.toList())
@@ -42,7 +45,7 @@ class OperatorTest {
             delay(thinkMs)
             queue.removeFirstOrNull() ?: replies.last()
         }, backgroundScope, { updates += it })
-        router = ToolRouter(phone, realGuard(), broker, Ledger(clock), backgroundScope, tasks = op)
+        router = ToolRouter(phone, realGuard(), broker, Ledger(clock), backgroundScope, tasks = op, controlMode = { mode })
         op.router = router
         return op
     }
@@ -90,7 +93,7 @@ class OperatorTest {
             done
         }, backgroundScope, {}, paused = listOf(saved))
         broker = ConfirmationBroker(clock)
-        router = ToolRouter(phone, realGuard(), broker, Ledger(clock), backgroundScope, tasks = op)
+        router = ToolRouter(phone, realGuard(), broker, Ledger(clock), backgroundScope, tasks = op, controlMode = { mode })
         op.router = router
         val held = router.execute(
             ToolCall(
@@ -225,5 +228,38 @@ class OperatorTest {
         assertEquals(ToolStatus.BLOCKED, op.run("one too many").status)
         assertEquals(ToolStatus.DONE, op.stop(null).status)
         assertFalse(op.running)
+    }
+
+    @Test fun aStuckTaskNamesWhatBlockedIt() = runTest {
+        phone.screen = { ScreenRead("APP com.example", emptyMap(), 1, false, "com.example") }
+        val r = operator(0, """{"action":"tap","target":"a"}""").run("x")
+        assertEquals(ToolStatus.FAILED, r.status)
+        assertTrue(r.summary, "nothing changed on screen" in r.summary)
+    }
+
+    @Test fun aTaskEndsAtItsDeadline() = runTest {
+        val op = operator(Operator.TASK_MS * 2, done)
+        val started = async { op.run("slow job") }
+        advanceTimeBy(9_000)
+        assertEquals(ToolStatus.IN_PROGRESS, started.await().status)
+        advanceTimeBy(Operator.TASK_MS)
+        runCurrent()
+        val end = op.status("t1")
+        assertEquals(ToolStatus.FAILED, end.status)
+        assertTrue(end.summary, "time limit" in end.summary)
+        assertTrue(phone.log.isEmpty())
+        assertFalse(op.running)
+    }
+
+    @Test fun switchingToGuidanceStopsARunningTaskFromActing() = runTest {
+        val op = operator(20_000, """{"action":"tap","target":"n2"}""")
+        val started = async { op.run("tap it") }
+        advanceTimeBy(9_000)
+        assertEquals(ToolStatus.IN_PROGRESS, started.await().status)
+        mode = ControlMode.GUIDE
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertEquals(ToolStatus.BLOCKED, op.status("t1").status)
+        assertTrue(phone.log.isEmpty())
     }
 }

@@ -1,6 +1,8 @@
 package com.maxos.app.agent
 
 import com.maxos.app.BuildConfig
+import com.maxos.app.coworkers.ScreenFormatter
+import com.maxos.app.coworkers.UiNode
 import com.maxos.app.storage.ControlMode
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -57,6 +59,34 @@ class ToolRouterTest {
         r.cancelAll()
         assertEquals(ToolStatus.CANCELLED, result.await().status)
         assertTrue(phone.log.isEmpty())
+    }
+
+    private fun freeze() {
+        phone.screen = { ScreenFormatter.format(UiNode(packageName = "com.example", text = "same", right = 10, bottom = 10, children = List(4) { UiNode(text = "row $it", right = 5, bottom = 5) })) }
+    }
+
+    @Test fun anActionThatKeepsHavingNoEffectIsNotSentAgain() = runTest {
+        freeze()
+        val r = router()
+        repeat(2) { assertEquals(ToolStatus.FAILED, r.execute(call("tap", """{"target":"n2"}""")).status) }
+        val third = r.execute(call("tap", """{"target":"n2"}"""))
+        assertEquals(ToolStatus.FAILED, third.status)
+        assertEquals("repeated_no_effect", third.data?.str("reason"))
+        assertEquals(2, phone.log.size)
+        r.execute(call("tap", """{"target":"n3"}"""))
+        assertEquals("another target is still tried", 3, phone.log.size)
+        r.noteUserSpeech()
+        r.execute(call("tap", """{"target":"n2"}"""))
+        assertEquals("the user asked again", 4, phone.log.size)
+    }
+
+    @Test fun aChangedScreenAllowsTheSameActionAgain() = runTest {
+        freeze()
+        val r = router()
+        repeat(2) { r.execute(call("tap", """{"target":"n2"}""")) }
+        phone.screen = { ScreenFormatter.format(UiNode(packageName = "com.example", text = "moved on ${phone.log.size}", right = 10, bottom = 10, children = List(4) { UiNode(text = "row $it", right = 5, bottom = 5) })) }
+        assertEquals(ToolStatus.DONE, r.execute(call("tap", """{"target":"n2"}""")).status)
+        assertEquals(3, phone.log.size)
     }
 
     @Test fun declarationsMatchRouter() {

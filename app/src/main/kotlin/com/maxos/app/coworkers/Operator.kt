@@ -58,6 +58,8 @@ class Operator(
         }
         val history = ArrayList<String>()
         var step = 0
+        /** The latest action that didn't work, quoted when the task gives up. */
+        var problem: String? = null
         var inline = true
         var answer: CompletableDeferred<String>? = null
         var waitingOn: String? = null
@@ -156,7 +158,7 @@ class Operator(
         var failures = 0
         while (t.step < maxSteps) {
             currentCoroutineContext().ensureActive()
-            if (failures >= MAX_REPEATS) return ToolResult.failed("I couldn't verify progress after two retries. Check the current screen.")
+            if (failures >= MAX_REPEATS) return giveUp(t, "I couldn't verify progress after two retries. Check the current screen.")
             t.step++
             activity?.task(TaskRecord(t.id, t.goal, t.step, maxSteps, revision = t.revision, verified = t.plan.completed))
             if (!withinBudget()) return ToolResult.blocked("Task spending limit reached.")
@@ -218,7 +220,7 @@ class Operator(
             )
             // Same action on an unchanged screen: it isn't working.
             val repeats = seen.merge(screen.hash to action.toString(), 1, Int::plus) ?: 1
-            if (repeats > MAX_REPEATS) return ToolResult.failed("I got stuck: the same step kept having no effect.")
+            if (repeats > MAX_REPEATS) return giveUp(t, "I got stuck: the same step kept having no effect.")
 
             if (!withinBudget()) return ToolResult.blocked("Task spending limit reached.")
             var r = router.operatorAct(name, args, observation)
@@ -240,10 +242,13 @@ class Operator(
             if (r.status == ToolStatus.BLOCKED || r.status == ToolStatus.CANCELLED) return r
             if (r.status == ToolStatus.DONE) failures = 0
             needsVision = r.status == ToolStatus.FAILED && r.data?.str("reason") != "stale_screen"
+            if (needsVision) t.problem = r.summary.take(MAX_PROBLEM)
             t.history += "$name -> ${r.status.wire}: ${r.summary}"
         }
-        return ToolResult.failed("I ran out of steps before finishing.")
+        return giveUp(t, "I ran out of steps before finishing.")
     }
+
+    private fun giveUp(t: Task, why: String) = ToolResult.failed(t.problem?.let { "$why Last problem: $it" } ?: why)
 
     private suspend fun ask(t: Task, question: String): String? {
         val d = CompletableDeferred<String>()
@@ -291,6 +296,7 @@ class Operator(
         const val THIN = 3
         const val TASK_MS = 5 * 60_000L
         const val MAX_REPEATS = 3
+        private const val MAX_PROBLEM = 160
         val ANSWER = Regex("^\\s*answer for (t\\d+):\\s*(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         val ALLOWED = ToolRouter.ACTUATING + "wait_for"
         val INSTRUCTIONS = """

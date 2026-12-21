@@ -94,6 +94,7 @@ class ToolRouter(
     /** The user finished speaking: the next action's latency is measured from here (A2). */
     fun noteUserSpeech() {
         speechAt = clock()
+        noEffect.clear() // the user may be asking for another try
     }
 
     suspend fun execute(call: ToolCall): ToolResult {
@@ -133,6 +134,7 @@ class ToolRouter(
         tasks?.stop(null)
         if (clearDrafts) skillFor.values.distinct().forEach { it.clearTransient() }
         lastDirect = null
+        noEffect.clear()
     }
 
     fun cancelConfirmations() {
@@ -155,6 +157,9 @@ class ToolRouter(
 
     private var lastDirect: Binding? = null
 
+    /** Direct actions that failed and left the screen as it was, by call and screen. */
+    private val noEffect = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
     class Observation(val read: ScreenRead, val generation: Long) {
         val context = ScreenContext(read)
     }
@@ -171,6 +176,30 @@ class ToolRouter(
         ToolStatus.FAILED,
         "The screen changed. Nothing was pressed. Read the current screen and decide again.",
         buildJsonObject { put("reason", "stale_screen") }
+    )
+
+    /** Identifies "this exact action on this exact screen"; a batch stops on failure by itself. */
+    private suspend fun attemptKey(call: ToolCall): String? {
+        if (call.name == "do_steps" || !canAct()) return null
+        val screen = phone.peekScreen()
+        return if (screen.secure) null else "${call.name}|${call.args}|${screen.packageName}|${screen.hash}"
+    }
+
+    private suspend fun noteEffect(call: ToolCall, attempt: String?, result: ToolResult) {
+        if (attempt == null) return
+        val failedInPlace = result.status == ToolStatus.FAILED && result.data?.str("reason") != "stale_screen" && attemptKey(call) == attempt
+        if (!failedInPlace) {
+            noEffect.remove(attempt)
+            return
+        }
+        if (noEffect.size >= 32) noEffect.clear()
+        noEffect.merge(attempt, 1, Int::plus)
+    }
+
+    private fun repeated() = ToolResult(
+        ToolStatus.FAILED,
+        "That was tried twice on this screen and nothing changed. Nothing was pressed. Try another way or tell the user what is blocking.",
+        buildJsonObject { put("reason", "repeated_no_effect") }
     )
 
     /** One guarded action on behalf of the Operator, which owns the phone while it runs. */
@@ -335,7 +364,10 @@ class ToolRouter(
                     if (tasks?.running == true) return@withLock ToolResult.blocked("A background task is using the phone.")
                     val observed = lastDirect?.takeUnless { call.name == "open_app" || call.name == "go" }
                     if (observed != null && observed.generation != generation) return@withLock stale()
+                    val attempt = attemptKey(call)
+                    if (attempt != null && (noEffect[attempt] ?: 0) >= MAX_NO_EFFECT) return@withLock repeated()
                     val result = checkThenAct(call, expected = observed?.context, interactive = observed?.interactiveOnly == true)
+                    noteEffect(call, attempt, result)
                     if (result.status == ToolStatus.DONE && canAct()) {
                         val read = phone.peekScreen()
                         if (read.text == result.screenAfter || read.withHints() == result.screenAfter) lastDirect = Binding(read, generation)
@@ -936,6 +968,7 @@ class ToolRouter(
         private const val FORM_MS = 9_000L
         private const val BATCH_MS = 60_000L
         private const val EXPECT_MS = 2_000L
+        private const val MAX_NO_EFFECT = 2
         const val MAX_STEPS = 8
         private val ID_NODE = Regex("n\\d+", RegexOption.IGNORE_CASE)
         private val PRESSES = setOf("tap", "double_tap", "long_press")

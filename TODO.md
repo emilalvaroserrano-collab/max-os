@@ -74,9 +74,9 @@ Existing components:
 - [x] Prevent execution against stale screen revisions. (stale_screen after IME/overlay changes)
 - [ ] Serialize conflicting screen-mutating operations.
 - [ ] Batch deterministic, authorized action sequences.
-- [ ] Implement bounded retries for recoverable failures.
-- [ ] Prevent infinite scrolling and repeated tapping.
-- [ ] Detect when an action produces no meaningful change.
+- [x] Implement bounded retries for recoverable failures. (JVM: Operator gives up after 3, direct actions after 2)
+- [x] Prevent infinite scrolling and repeated tapping. (JVM: scroll_until caps at 10; repeated_no_effect guard in ToolRouterTest)
+- [x] Detect when an action produces no meaningful change. (JVM: MUST_CHANGE check, ToolRouterTest)
 - [ ] Select an alternative action when the first method fails.
 - [x] Verify actual UI changes after meaningful actions. (expect waits for the target screen)
 
@@ -189,15 +189,15 @@ Existing components:
 - [ ] Verify automatic tool selection.
 - [ ] Verify multi-step task execution.
 - [ ] Verify multi-application workflows.
-- [ ] Verify task checkpoints.
+- [x] Verify task checkpoints. (JVM: OperatorTest.plannedChecksCannotBeReplacedByTheModel)
 - [ ] Verify conditional execution.
-- [ ] Verify task deadlines.
+- [x] Verify task deadlines. (JVM: OperatorTest.aTaskEndsAtItsDeadline)
 - [ ] Verify task progress reporting.
-- [ ] Verify task interruption.
-- [ ] Verify task resumption.
-- [ ] Verify user corrections.
+- [x] Verify task interruption. (JVM: OperatorTest.stopHaltsAtOnce)
+- [x] Verify task resumption. (JVM: OperatorTest.restartNeedsApprovalAndOnlyRestoresProgress)
+- [x] Verify user corrections. (JVM: OperatorTest.correctionRevokesTheOldQuestionAndKeepsTheBudget)
 - [ ] Verify objective replacement.
-- [ ] Verify task cancellation.
+- [x] Verify task cancellation. (JVM: OperatorTest.stopHaltsAtOnce, unansweredConfirmationCancelsTheTask)
 - [ ] Verify successful task termination.
 
 ## 11.2 Intelligent Recovery
@@ -208,14 +208,14 @@ Existing components:
 - [ ] Detect unavailable applications.
 - [ ] Detect network failures.
 - [ ] Detect unexpected dialogs.
-- [ ] Detect repeated action loops.
-- [ ] Reobserve the current screen after failures.
+- [x] Detect repeated action loops. (JVM: OperatorTest.detectsLoopsAndBadReplies; direct-path guard)
+- [x] Reobserve the current screen after failures. (JVM: Operator observes before every step)
 - [ ] Select alternative navigation paths.
 - [ ] Replan remaining task steps.
 - [ ] Preserve already completed task progress.
 - [ ] Avoid restarting an entire task unnecessarily.
-- [ ] Stop when the objective cannot be completed.
-- [ ] Report the specific blocker to the user.
+- [x] Stop when the objective cannot be completed. (JVM: OperatorTest)
+- [x] Report the specific blocker to the user. (JVM: OperatorTest.aStuckTaskNamesWhatBlockedIt)
 
 ## 11.3 Task Planning Improvements
 
@@ -243,15 +243,15 @@ APPROVAL:
 MAX executes multi-step workflows with the existing
 authorization and confirmation mechanisms.
 
-- [ ] Verify behavior of all three modes.
-- [ ] Verify mode transitions during active tasks.
+- [x] Verify behavior of all three modes. (JVM: ToolRouterTest.switchingModeAppliesToTheNextAction)
+- [x] Verify mode transitions during active tasks. (JVM: OperatorTest.switchingToGuidanceStopsARunningTaskFromActing)
 - [ ] Implement clearly scoped task delegation.
 - [ ] Reduce redundant confirmations for operations already
   authorized within the same task scope.
 - [ ] Preserve confirmation for materially different or
   consequential actions requiring renewed approval.
 - [ ] Verify immediate user takeover.
-- [ ] Verify cancellation of queued actions.
+- [x] Verify cancellation of queued actions. (JVM: ToolRouterTest.slowPaceCanBeInterruptedBeforeFirstTap, OperatorTest.stopHaltsAtOnce)
 - [ ] Verify emergency stop behavior.
 
 ## 11.5 Actual Outcome Verification
@@ -748,8 +748,8 @@ Priority: P0
 - [x] Run every existing Kotlin unit test. (468 per build type, 0 failures)
 - [x] Run every existing JavaScript test. (9 Studio renderer tests pass)
 - [x] Fix all failing tests.
-- [ ] Expand ToolRouterTest.
-- [ ] Expand OperatorTest.
+- [x] Expand ToolRouterTest. (repeat-guard cases)
+- [x] Expand OperatorTest. (blocker, deadline and mode-switch cases)
 - [x] Expand EffectJournalTest. (8 tests: states, recovery, bounded history, migration)
 - [ ] Expand ConfirmationBrokerTest.
 - [x] Expand BuildCapabilitiesTest. (restricted vs full defaults follow BuildConfig)
