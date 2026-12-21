@@ -1,8 +1,12 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, web-os]
   pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -13,13 +17,38 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
       - name: Studio renderer tests
         run: node --test app/src/test/js/*.test.mjs
       - uses: gradle/actions/setup-gradle@v4
       - name: Lint, unit tests, debug APK
         run: ./gradlew :app:ktlintCheck :app:detekt :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
+      - name: Restricted, staging and release build verification
+        run: ./gradlew :app:lintRestricted :app:assembleRestricted :app:assembleStaging :app:assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: app-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: max-os-apks
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/restricted/*.apk
+            app/build/outputs/apk/staging/*.apk
+            app/build/outputs/apk/release/*.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lint-reports
+          path: |
+            app/build/reports/lint-results-*.html
+            app/build/reports/lint-results-*.xml
+            app/build/reports/lint-results-*.txt
+            app/build/reports/lint-results-*.sarif
