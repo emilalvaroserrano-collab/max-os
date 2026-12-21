@@ -80,6 +80,13 @@ android {
     }
 }
 
+androidComponents {
+    // Unit tests run for every build type, so the restricted build is exercised as its own variant.
+    beforeVariants(selector().all()) { variant ->
+        (variant as com.android.build.api.variant.HasUnitTestBuilder).enableUnitTest = true
+    }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

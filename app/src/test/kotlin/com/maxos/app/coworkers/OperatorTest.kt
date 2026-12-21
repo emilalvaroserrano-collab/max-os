@@ -17,13 +17,18 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import com.maxos.app.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class OperatorTest {
+    @Before fun requirePhoneControl() = assumeTrue(BuildConfig.PHONE_CONTROL)
+
     private val phone = FakePhone()
     private val updates = ArrayList<String>()
     private lateinit var broker: ConfirmationBroker

@@ -12,14 +12,19 @@ import com.maxos.app.coworkers.UiNode
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import com.maxos.app.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 
 class AppMapStoreTest {
+    @Before fun requirePhoneControl() = assumeTrue(BuildConfig.PHONE_CONTROL)
+
     private val disk = mutableMapOf<String, String?>()
     private val maps = AppMapStore(disk::get, disk::set)
     private val pkg = "com.example"
