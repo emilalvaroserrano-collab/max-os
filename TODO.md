@@ -192,13 +192,13 @@ Existing components:
 - [x] Verify task checkpoints. (JVM: OperatorTest.plannedChecksCannotBeReplacedByTheModel)
 - [ ] Verify conditional execution.
 - [x] Verify task deadlines. (JVM: OperatorTest.aTaskEndsAtItsDeadline)
-- [ ] Verify task progress reporting.
+- [x] Verify task progress reporting. (JVM: OperatorTest.longTaskReportsLaterAndBlocksDirectActions)
 - [x] Verify task interruption. (JVM: OperatorTest.stopHaltsAtOnce)
 - [x] Verify task resumption. (JVM: OperatorTest.restartNeedsApprovalAndOnlyRestoresProgress)
 - [x] Verify user corrections. (JVM: OperatorTest.correctionRevokesTheOldQuestionAndKeepsTheBudget)
 - [ ] Verify objective replacement.
 - [x] Verify task cancellation. (JVM: OperatorTest.stopHaltsAtOnce, unansweredConfirmationCancelsTheTask)
-- [ ] Verify successful task termination.
+- [x] Verify successful task termination. (JVM: OperatorTest.quickTaskReturnsInline)
 
 ## 11.2 Intelligent Recovery
 
@@ -212,7 +212,7 @@ Existing components:
 - [x] Reobserve the current screen after failures. (JVM: Operator observes before every step)
 - [ ] Select alternative navigation paths.
 - [ ] Replan remaining task steps.
-- [ ] Preserve already completed task progress.
+- [x] Preserve already completed task progress. (JVM: OperatorTest correction and restart cases)
 - [ ] Avoid restarting an entire task unnecessarily.
 - [x] Stop when the objective cannot be completed. (JVM: OperatorTest)
 - [x] Report the specific blocker to the user. (JVM: OperatorTest.aStuckTaskNamesWhatBlockedIt)
@@ -250,9 +250,9 @@ authorization and confirmation mechanisms.
   authorized within the same task scope.
 - [ ] Preserve confirmation for materially different or
   consequential actions requiring renewed approval.
-- [ ] Verify immediate user takeover.
+- [x] Verify immediate user takeover. (JVM: SessionManagerTest.takeoverRejectsLateActionsAndKeepsAudioQuietUntilResumed)
 - [x] Verify cancellation of queued actions. (JVM: ToolRouterTest.slowPaceCanBeInterruptedBeforeFirstTap, OperatorTest.stopHaltsAtOnce)
-- [ ] Verify emergency stop behavior.
+- [x] Verify emergency stop behavior. (JVM: OperatorTest.stopHaltsAtOnce, ToolRouterTest.slowPaceCanBeInterruptedBeforeFirstTap)
 
 ## 11.5 Actual Outcome Verification
 
@@ -265,8 +265,8 @@ authorization and confirmation mechanisms.
 - [ ] Verify forms were actually submitted.
 - [ ] Verify external results using available receipts.
 - [ ] Distinguish submission from confirmed delivery.
-- [ ] Distinguish completed, failed, and uncertain results.
-- [ ] Never report success based only on dispatched input.
+- [x] Distinguish completed, failed, and uncertain results. (JVM: EffectJournalTest)
+- [x] Never report success based only on dispatched input. (JVM: no-change check and OperatorTest.aModelSummaryOrEditableDraftCannotProveSuccess)
 
 ACCEPTANCE:
 
@@ -315,12 +315,12 @@ Existing components:
 - [ ] Prevent TTS from blocking the action engine.
 - [ ] Prevent tool execution from blocking audio streaming.
 - [ ] Synchronize spoken progress with actual task state.
-- [ ] Verify user barge-in interruption.
+- [x] Verify user barge-in interruption. (JVM: SessionManagerTest.bargeInCancelsWhatIsRunning; on-device timing not measured)
 - [ ] Verify spoken pause commands.
 - [ ] Verify spoken resume commands.
 - [ ] Verify spoken stop commands.
 - [ ] Verify spoken task corrections.
-- [ ] Cancel outdated actions when the objective changes.
+- [x] Cancel outdated actions when the objective changes. (JVM: OperatorTest.correctionRevokesTheOldQuestionAndKeepsTheBudget, discardsStaleTap...)
 
 ## 12.3 Model Provider Reliability
 
@@ -331,16 +331,16 @@ Existing components:
 - [ ] Validate OpenRouter integration if enabled.
 - [ ] Validate private MAX-LIVE endpoints if configured.
 - [ ] Verify model capability compatibility.
-- [ ] Verify structured tool-call handling.
-- [ ] Verify streaming response handling.
-- [ ] Verify session reconnection.
+- [x] Verify structured tool-call handling. (JVM: WireCodecTest.parsesToolCallsAndCancellation)
+- [x] Verify streaming response handling. (JVM: WireCodecTest.capturedFramesParse)
+- [x] Verify session reconnection. (Live1BidiBackendTest.dropReconnectsAndResumes; Gradle run 2026-12-21; needs sockets, not rerun here)
 - [ ] Verify provider timeout handling.
-- [ ] Verify rate-limit handling.
-- [ ] Verify model fallback behavior.
+- [x] Verify rate-limit handling. (GatewayTest quota switching; Gradle run 2026-12-21; needs sockets, not rerun here)
+- [x] Verify model fallback behavior. (GeminiTextBrainTest; Gradle run 2026-12-21; needs sockets, not rerun here)
 - [ ] Prevent paid fallback when free-only mode is enabled.
-- [ ] Respect provider-specific model-access restrictions.
-- [ ] Prevent API keys from appearing in activity logs.
-- [ ] Store credentials using Android Keystore-backed storage.
+- [x] Respect provider-specific model-access restrictions. (BrainsTest.paidModelsAreUnapprovedByDefault; Gradle run 2026-12-21; needs sockets, not rerun here)
+- [x] Prevent API keys from appearing in activity logs. (JVM: LedgerTest, ActivityLogTest keep argument sizes only)
+- [x] Store credentials using Android Keystore-backed storage. (SecureApiKeyStore; DeviceStorageInstrumentedTest)
 
 Do not introduce additional model providers unless required
 to complete the existing product functionality.
@@ -563,30 +563,30 @@ Existing components:
 
 ## 15.1 Conversation and Task Memory
 
-- [ ] Verify conversation persistence.
-- [ ] Verify session restoration.
+- [x] Verify conversation persistence. (JVM: ConversationStoreTest.survivesARestart)
+- [x] Verify session restoration. (JVM: ConversationStoreTest.resumeBlockContinues...)
 - [ ] Verify user-preference persistence.
-- [ ] Verify active-task persistence.
-- [ ] Verify task checkpoint persistence.
+- [x] Verify active-task persistence. (JVM: OperatorTest.restartNeedsApprovalAndOnlyRestoresProgress)
+- [x] Verify task checkpoint persistence. (JVM: OperatorTest restart restores verified checkpoints)
 - [ ] Verify previous action history.
-- [ ] Prevent outdated context from affecting new tasks.
-- [ ] Implement appropriate memory retention.
-- [ ] Implement user-controlled memory deletion.
+- [x] Prevent outdated context from affecting new tasks. (JVM: ConversationStoreTest handle lifetime and cleared-history cases)
+- [x] Implement appropriate memory retention. (JVM: ConversationStoreTest.nothingIsDeletedByTimeUnlessTheUserSetsIt)
+- [x] Implement user-controlled memory deletion. (JVM: ConversationStoreTest.forgetRemovesEverything, MemoryStoreTest)
 
 ## 15.2 Reusable Skills
 
 - [ ] Audit the existing Skills infrastructure.
-- [ ] Verify skill creation.
-- [ ] Verify skill retrieval.
-- [ ] Verify skill execution.
+- [x] Verify skill creation. (JVM: SkillsTest.routinesAreSavedRunAndDeleted...)
+- [x] Verify skill retrieval. (JVM: same routine test)
+- [x] Verify skill execution. (JVM: same routine test)
 - [ ] Verify skill parameterization.
-- [ ] Verify application-specific workflow knowledge.
-- [ ] Reuse successful verified navigation patterns.
-- [ ] Detect outdated UI selectors.
-- [ ] Update skills when application interfaces change.
-- [ ] Verify learned workflows before reuse.
-- [ ] Prevent storing passwords or authentication secrets.
-- [ ] Prevent storing sensitive input values unnecessarily.
+- [x] Verify application-specific workflow knowledge. (JVM: AppMapStoreTest)
+- [x] Reuse successful verified navigation patterns. (JVM: AppMapStoreTest.navigationLearnsFromATapAndRechecksTheGuardOnReplay)
+- [x] Detect outdated UI selectors. (JVM: AppMapStoreTest.pathsExpireAfterThreeFailuresOrVersionChange)
+- [x] Update skills when application interfaces change. (JVM: same; maps drop on version change)
+- [x] Verify learned workflows before reuse. (JVM: AppMapStoreTest replay rechecks each step)
+- [x] Prevent storing passwords or authentication secrets. (JVM: SkillsTest routines never hold secrets)
+- [x] Prevent storing sensitive input values unnecessarily. (JVM: AppMapStoreTest.neverLearnsContentPasswordsOrSensitiveApps)
 
 ## 15.3 Durable Effect Journal
 
@@ -753,7 +753,7 @@ Priority: P0
 - [x] Expand EffectJournalTest. (8 tests: states, recovery, bounded history, migration)
 - [ ] Expand ConfirmationBrokerTest.
 - [x] Expand BuildCapabilitiesTest. (restricted vs full defaults follow BuildConfig)
-- [ ] Expand SessionManagerTest.
+- [x] Expand SessionManagerTest. (caption dismissal cases)
 - [x] Expand ScreenContext coverage. (ScreenContextTest, VolatileContentTest)
 - [x] Expand TaskPlan coverage. (TaskPlanTest: 12 tests incl. control/text/absent)
 - [x] Expand observer-agent coverage. (retention, JSON report, pruning)
