@@ -237,7 +237,6 @@ class MainActivity : ComponentActivity() {
                 onOpenBrowser = { browserUrl = "https://duckduckgo.com" },
                 onOpenStudio = { studioOpen = true },
                 onOpenVault = { page = Page.VAULT },
-                onOpenBrains = { page = Page.BRAINS },
                 onOpenObserver = { page = Page.OBSERVER },
                 onShutdown = {
                     setWakeWord(false)
@@ -251,9 +250,6 @@ class MainActivity : ComponentActivity() {
         if (page == Page.VAULT) {
             BackHandler { page = Page.SETTINGS }
             VaultScreen { page = Page.SETTINGS }
-        } else if (page == Page.BRAINS) {
-            BackHandler { page = Page.SETTINGS }
-            BrainsScreen { page = Page.SETTINGS }
         } else if (page == Page.OBSERVER) {
             BackHandler { page = Page.SETTINGS }
             ObserverScreen { page = Page.SETTINGS }
@@ -416,4 +412,4 @@ class MainActivity : ComponentActivity() {
     private fun notificationsGranted() = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)
 }
 
-private enum class Page { HOME, SETTINGS, USAGE, NOTES, ABOUT, LEGAL, DIAGNOSTICS, STUDIO, VAULT, BRAINS, OBSERVER }
+private enum class Page { HOME, SETTINGS, USAGE, NOTES, ABOUT, LEGAL, DIAGNOSTICS, STUDIO, VAULT, OBSERVER }

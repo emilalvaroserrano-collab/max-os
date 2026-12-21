@@ -78,14 +78,4 @@ class TokenStore(context: Context) : OAuthTokens {
     override fun clearOAuthPending() {
         prefs.edit().remove("oauth_verifier").remove("oauth_state").apply()
     }
-
-    fun openCode(): String? = prefs.getString("opencode_password", null)?.takeIf { it.isNotBlank() }
-    fun setOpenCode(password: String) = prefs.edit().putString("opencode_password", password.trim()).apply()
-    fun clearOpenCode() = prefs.edit().remove("opencode_password").apply()
-
-    /** Sealed model catalog and pricing fetched from the local gateway. */
-    fun setOpenCodeCache(json: String?) {
-        if (json == null) prefs.edit().remove("opencode_cache").apply() else prefs.edit().putString("opencode_cache", json).apply()
-    }
-    fun openCodeCache(): String? = prefs.getString("opencode_cache", null)
 }

@@ -101,7 +101,6 @@ fun SettingsScreen(
     onOpenBrowser: () -> Unit = {},
     onOpenStudio: () -> Unit = {},
     onOpenVault: () -> Unit = {},
-    onOpenBrains: () -> Unit = {},
     onShutdown: () -> Unit = {},
     onOpenObserver: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -270,7 +269,6 @@ fun SettingsScreen(
         Section("Connections") {
             LinkRow("Max Browser", "Websites Max can read and drive") { onOpenBrowser() }
             LinkRow("Max Vault", "Passwords saved on this phone") { onOpenVault() }
-            LinkRow("Brains", "Models for Operator, Vision, Studio and Coding") { onOpenBrains() }
         }
         Section("Create") {
             LinkRow("Max Studio", "Draw, 3D, images, documents and code") { onOpenStudio() }

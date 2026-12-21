@@ -2,8 +2,6 @@ package com.maxos.app.code
 
 import com.maxos.app.agent.ToolStatus
 import com.maxos.app.skills.Step
-import java.net.Socket
-import java.util.Base64
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -100,7 +98,7 @@ class CodeTest {
                 assertTrue(prompt.contains("GOAL: landing page"))
                 """{"files":[{"path":"index.html","content":"<link rel=stylesheet href=\"style.css\"><h1>Hi</h1>"},{"path":"style.css","content":"h1{color:red}"}],"summary":"Made a page"}"""
             },
-            sandboxFor = { sandboxFor(it, OffRunner) },
+            sandboxFor = ::sandboxFor,
             scope = this,
             notify = { notes += it }
         )
@@ -150,7 +148,7 @@ class CodeTest {
     }
 
     @Test
-    fun runnerFailsAfterUnparseableRepliesAndNeedsTermuxForPython() = runTest {
+    fun runnerFailsAfterUnparseableRepliesAndNeverClaimsUnrunCodeWorks() = runTest {
         val disk = Disk()
         val store = CodeProjectStore(disk::get, disk::set)
         var calls = 0
@@ -172,15 +170,15 @@ class CodeTest {
 
         val py = CodeRunner(
             store = store,
-            brain = { error("should not be called") },
-            sandboxFor = { TermuxSandbox(OffRunner, "python") },
+            brain = { """{"files":[{"path":"main.py","content":"print(1)"}],"summary":"A script."}""" },
+            sandboxFor = ::sandboxFor,
             scope = this
         )
         val pyId = py.start("script", "py", "python").data!!["task_id"].toString().trim('"')
         advanceUntilIdle()
-        val pyFailed = py.status(pyId)
-        assertEquals(ToolStatus.FAILED, pyFailed.status)
-        assertTrue(pyFailed.summary.contains("Termux"))
+        val unrun = py.status(pyId)
+        assertEquals(ToolStatus.DONE, unrun.status)
+        assertTrue(unrun.summary, "Not run or checked" in unrun.summary)
     }
 
     @Test
@@ -212,32 +210,7 @@ class CodeTest {
     }
 
     @Test
-    fun sandboxCommandsQuoteArgumentsAndSelectTargets() {
-        assertEquals(listOf("a", "b c", "q"), TermuxCommands.splitArgs("""a "b c" 'q'"""))
-        assertEquals("'it'\\''s'", TermuxCommands.quote("it's"))
-        val py = project("python", "main.py" to "print(1)", "lib/a.py" to "x=1")
-        val verifyPy = TermuxCommands.verifyCommand(py)
-        assertTrue(verifyPy.contains("python3 -m py_compile 'main.py' 'lib/a.py'"))
-        assertTrue(TermuxCommands.verifyCommand(py.copy(files = emptyList())).contains("No Python files"))
-        val node = project("node", "index.js" to "1", "a.mjs" to "2")
-        assertTrue(TermuxCommands.verifyCommand(node).contains("node --check 'index.js' && node --check 'a.mjs'"))
-        val sh = project("shell", "run.sh" to "echo hi")
-        assertEquals("bash -n 'run.sh'", TermuxCommands.verifyCommand(sh))
-        assertTrue(TermuxCommands.verifyCommand(project("other", "x.k" to "1")).contains("cannot be verified"))
-
-        assertEquals("python3 'main.py' 'a' 'b c' '--flag'", TermuxCommands.runCommand(py, null, """a "b c" "--flag""""))
-        assertEquals("echo 'No runnable file in this project.'; exit 2", TermuxCommands.runCommand(project("web", "index.html" to "<h1>"), null, ""))
-        assertTrue(TermuxCommands.runCommand(py, null, "").startsWith("python3 'main.py'"))
-        val testPy = TermuxCommands.testCommand(project("python", "test_a.py" to "x"))
-        assertTrue(testPy.contains("unittest discover"))
-        assertTrue(TermuxCommands.testCommand(project("node", "package.json" to "{}")).contains("npm test"))
-        assertTrue(TermuxCommands.testCommand(project("node", "index.js" to "1")).contains("node --test"))
-        assertEquals("bash test.sh", TermuxCommands.testCommand(project("shell", "test.sh" to "1")))
-        assertTrue(TermuxCommands.testCommand(project("web", "index.html" to "x")).contains("test -s index.html"))
-    }
-
-    @Test
-    fun webSandboxAndTermuxSandboxChecks() = runTest {
+    fun webSandboxChecksAndOtherKindsAreRefused() = runTest {
         val good = project("web", "index.html" to "<link rel=\"stylesheet\" href=\"./a.css\"><a href=\"https://example.com\">x</a><img src=\"data:image/png;base64,xx\">", "a.css" to "x")
         assertTrue(WebSandbox().verify(good).ok)
         assertFalse(WebSandbox().verify(project("web", "a.css" to "x")).ok)
@@ -246,71 +219,12 @@ class CodeTest {
         assertTrue(WebSandbox().verify(project("web", "index.html" to "<script src='/abs.js'></script>")).ok)
         assertFalse(WebSandbox().verify(project("web", "index.html" to "<script src='../evil.js'></script>")).ok)
 
-        val off = TermuxSandbox(
-            object : TermuxRunner {
-                override fun available() = false
-                override suspend fun exec(project: CodeProject, command: String, timeoutMs: Long) = SandboxResult(true, "")
-            },
-            "python"
-        )
-        assertFalse(off.ready)
-        assertTrue(off.needsTermux())
-        val notReady = off.verify(project("python", "main.py" to "1"))
-        assertFalse(notReady.ok)
-        assertTrue(notReady.output.contains("Termux"))
-
-        val ok = TermuxSandbox(
-            object : TermuxRunner {
-                override fun available() = true
-                override suspend fun exec(project: CodeProject, command: String, timeoutMs: Long) = SandboxResult(true, "ran:$command")
-            },
-            "python"
-        )
-        assertTrue(ok.run(project("python", "main.py" to "1"), null, "").output.contains("python3 'main.py'"))
-    }
-
-    @Test
-    fun sandboxTransferEmbedsFilesAndCallbackReceivesResult() = runTest {
-        val p = project("python", "main.py" to "print('hi')\n", "src/helper.py" to "x = \"é\"")
-        val script = SandboxTransfer.buildScript(p, "python3 'main.py'", "/tmp/sbx", 4321, "tok123")!!
-        assertTrue(script.contains("mkdir -p 'src'"))
-        assertTrue(script.contains("printf '%s' '" + Base64.getEncoder().encodeToString("print('hi')\n".toByteArray()) + "' | base64 -d > 'main.py'"))
-        assertTrue(script.contains("http://127.0.0.1:4321/done/tok123/"))
-        assertTrue(script.contains("python3 'main.py'"))
-        assertEquals("print('hi')\n", String(Base64.getDecoder().decode(script.substringAfter("printf '%s' '").substringBefore("' | base64"))))
-        val huge = p.copy(files = listOf(CodeFile("big.txt", "x".repeat(SandboxTransfer.MAX_SCRIPT_CHARS))))
-        assertNull(SandboxTransfer.buildScript(huge, "echo hi", "/tmp/sbx", 1, "t"))
-
-        val callback = SandboxCallback().start()
-        try {
-            val body = "boom\nsecond line é".toByteArray()
-            val raw = "POST /done/${callback.token}/2 HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: ${body.size}\r\n\r\n"
-            Socket("127.0.0.1", callback.port).use { s ->
-                s.getOutputStream().write(raw.toByteArray() + body)
-                s.getOutputStream().flush()
-                val reply = s.getInputStream().readBytes().toString(Charsets.UTF_8)
-                assertTrue(reply.contains("200 OK"))
-            }
-            val result = callback.await(2_000)
-            assertFalse(result.ok)
-            assertTrue(result.output.contains("boom"))
-            assertTrue(result.output.contains("second line"))
-            val empty = SandboxCallback().start()
-            try {
-                val b = "".toByteArray()
-                val raw2 = "POST /done/${empty.token}/0 HTTP/1.1\r\nContent-Length: 0\r\n\r\n"
-                Socket("127.0.0.1", empty.port).use { s ->
-                    s.getOutputStream().write(raw2.toByteArray())
-                    s.getOutputStream().flush()
-                    s.getInputStream().readBytes()
-                }
-                assertEquals("Done.", empty.await(2_000).output)
-            } finally {
-                empty.close()
-            }
-        } finally {
-            callback.close()
-        }
+        val none = sandboxFor("python")
+        assertFalse(none.runnable)
+        val result = none.run(project("python", "main.py" to "print(1)"), null, "")
+        assertFalse(result.ok)
+        assertTrue(result.output, "can't run python" in result.output)
+        assertTrue(sandboxFor("web").runnable)
     }
 
     @Test
@@ -349,10 +263,6 @@ class CodeTest {
         val skill = CodeSkill(
             runner = runner,
             store = store,
-            termuxRunner = object : TermuxRunner {
-                override fun available() = false
-                override suspend fun exec(project: CodeProject, command: String, timeoutMs: Long) = SandboxResult(false, "")
-            },
             export = {
                 exported += it.name
                 "/tmp/${it.name}.zip"
@@ -419,29 +329,4 @@ class CodeTest {
         assertEquals(ToolStatus.FAILED, (skill.prepare("unknown", args("{}"), { false }) as Step.Result).result.status)
         CodeHolder.clear()
     }
-
-    @Test
-    fun pythonRunUsesTermuxRunnerAndReportsUnavailable() = runTest {
-        val disk = Disk()
-        val store = CodeProjectStore(disk::get, disk::set)
-        store.save(project("python", "main.py" to "print(1)"))
-        val fake = object : TermuxRunner {
-            override fun available() = true
-            override suspend fun exec(project: CodeProject, command: String, timeoutMs: Long) = SandboxResult(true, "hi from $command")
-        }
-        val skill = CodeSkill(
-            runner = CodeRunner(store, { "" }, { WebSandbox() }, this),
-            store = store,
-            termuxRunner = fake
-        )
-        val ask = skill.prepare("code_run", args("""{"project":"demo","sandbox":"python","args":"a b"}"""), { false }) as Step.Ask
-        val result = ask.run()
-        assertEquals(ToolStatus.DONE, result.status)
-        assertTrue(result.data!!["output"].toString().contains("python3 'main.py' 'a' 'b'"))
-    }
-}
-
-private object OffRunner : TermuxRunner {
-    override fun available() = false
-    override suspend fun exec(project: CodeProject, command: String, timeoutMs: Long) = SandboxResult(false, "no")
 }

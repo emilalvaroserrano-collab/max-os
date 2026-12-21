@@ -66,7 +66,6 @@ object CodeHolder {
 class CodeSkill(
     private val runner: CodeRunner,
     private val store: CodeProjectStore,
-    private val termuxRunner: TermuxRunner,
     private val export: suspend (CodeProject) -> String? = { null },
     private val share: suspend (CodeProject) -> Boolean = { false },
     private val openScreen: () -> Unit = {}
@@ -93,13 +92,12 @@ class CodeSkill(
                     return failed("That file isn't in the project.")
                 }
                 val sandbox = when (a["sandbox"]) {
-                    null -> sandboxFor(project.kind, termuxRunner)
+                    null -> sandboxFor(project.kind)
                     "web" -> WebSandbox()
-                    "python" -> TermuxSandbox(termuxRunner, "python")
-                    "linux" -> TermuxSandbox(termuxRunner, "shell")
-                    else -> return failed("Use web, python or linux.")
+                    else -> return failed("Only web projects can run on this phone.")
                 }
-                Step.Ask("Run \"${project.name}\" in the ${sandboxKindLabel(sandbox)} sandbox?") {
+                if (!sandbox.runnable) return Step.Result(report(sandbox.run(project, file, ""), "Not run"))
+                Step.Ask("Run \"${project.name}\" in the web sandbox?") {
                     val result = sandbox.run(project, file, a["args"].orEmpty())
                     if (result.ok && sandbox is WebSandbox) {
                         CodeHolder.preview(project.id)
@@ -112,7 +110,8 @@ class CodeSkill(
             "code_test" -> {
                 val ref = a["project"] ?: return failed("Missing project.")
                 val project = store.find(ref) ?: return failed("No project \"$ref\".")
-                val sandbox = sandboxFor(project.kind, termuxRunner)
+                val sandbox = sandboxFor(project.kind)
+                if (!sandbox.runnable) return Step.Result(report(sandbox.test(project), "Not tested"))
                 Step.Ask("Run tests for \"${project.name}\"?") {
                     val result = sandbox.test(project)
                     if (result.ok && sandbox is WebSandbox) {
@@ -168,12 +167,6 @@ class CodeSkill(
 
             else -> failed("Unknown code tool.")
         }
-    }
-
-    private fun sandboxKindLabel(sandbox: CodeSandbox): String = when (sandbox) {
-        is WebSandbox -> "web"
-        is TermuxSandbox -> if (sandbox.kind == "python") "Python" else "Linux"
-        else -> "code"
     }
 
     private fun report(result: SandboxResult, okSummary: String): ToolResult {

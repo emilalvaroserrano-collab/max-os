@@ -122,6 +122,16 @@ class CodeRunner(
         return ToolResult.done(if (active.isEmpty()) "Nothing was coding." else "Stopped coding.")
     }
 
+    /** Saved but never run: say so rather than call it built and working. */
+    private fun unverified(project: CodeProject, summary: String, attempts: Int) = ToolResult.done(
+        "Saved \"${project.name}\" as project ${project.id}. Not run or checked: Max can't run ${project.kind} code on this phone. $summary".trim(),
+        buildJsonObject {
+            put("project_id", project.id)
+            put("attempts", attempts)
+            put("verified", false)
+        }
+    )
+
     private suspend fun runTask(task: Task, isEdit: Boolean) {
         var project = task.project
         val readSpec = "Readable specs: ${CodeProjectStore.KINDS.joinToString()}"
@@ -132,22 +142,12 @@ class CodeRunner(
             while (attempts < maxAttempts) {
                 attempts++
                 task.step = attempts
-                if (sandbox.needsTermux() && !sandbox.ready) {
-                    finish(
-                        task,
-                        ToolResult.failed(
-                            "This ${project.kind} project needs Termux to verify. Install Termux from Brains settings, then ask again.",
-                            buildJsonObject { put("project_id", project.id) }
-                        )
-                    )
-                    return
-                }
                 task.lastAction = "asking the coding model (attempt $attempts of $maxAttempts)"
                 activity?.task(TaskRecord(task.id, task.goal, attempts, maxAttempts, task.lastAction, "running"))
                 val prompt = CodePrompts.task(task.goal, project, isEdit && attempts == 1, feedback, readSpec)
                 val reply = runCatching { brain(prompt) }.getOrElse { e ->
                     if (e is CancellationException) throw e
-                    val failed = ToolResult.failed("The coding model failed: ${e.message ?: "check Brains settings"}")
+                    val failed = ToolResult.failed("The coding model failed: ${e.message ?: "check AI Providers settings"}")
                     finish(task, failed)
                     return
                 }
@@ -160,6 +160,10 @@ class CodeRunner(
                 task.lastAction = "verifying ${project.name}"
                 val saved = store.save(project)
                 project = saved
+                if (!sandbox.runnable) {
+                    finish(task, unverified(saved, parsed.summary, attempts))
+                    return
+                }
                 val check = sandbox.verify(saved)
                 if (check.ok) {
                     val files = saved.files.joinToString(", ") { it.path }.take(200)

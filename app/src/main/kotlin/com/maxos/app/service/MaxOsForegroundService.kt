@@ -201,13 +201,7 @@ class MaxOsForegroundService : LifecycleService() {
         lateinit var mgr: SessionManager
         var manager: SessionManager? = null
         var agentRef: AgentTools? = null
-        val gateway = com.maxos.app.brains.gatewayRuntime(this, client) { kind, detail ->
-            agentRef?.recordBrainEvent(kind, detail)
-        }
-        val brain = com.maxos.app.brains.GatewayOperatorBrain(
-            gateway,
-            GeminiTextBrain(client, key, style = { settings.thinkingStyle })
-        )
+        val brain = GeminiTextBrain(client, key, style = { settings.thinkingStyle })
         val agent = AgentTools(
             guard = SafetyGuard.fromJson(resources.openRawResource(R.raw.safety_rules).bufferedReader().use { it.readText() }),
             brain = brain,
@@ -235,7 +229,7 @@ class MaxOsForegroundService : LifecycleService() {
             skills = phoneSkills(
                 this,
                 scope = lifecycleScope,
-                coding = { prompt -> gateway.router.chat(com.maxos.app.brains.BrainRole.CODING, prompt) },
+                coding = { prompt -> brain.decide(prompt, null) },
                 update = { text -> manager?.pushUpdate(text) },
                 sendImage = live::sendImage,
                 cap = cap
