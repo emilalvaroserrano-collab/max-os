@@ -15,9 +15,20 @@ The spec and roadmap are in [TODO.md](TODO.md).
 # Single test class
 ./gradlew :app:testDebugUnitTest --tests "com.maxos.app.core.CaptionerTest"
 
+# Other build variants, restricted tests and instrumentation (emulator/device)
+./gradlew :app:lintRestricted :app:testRestrictedUnitTest :app:assembleStaging :app:assembleRelease
+./gradlew :app:connectedDebugAndroidTest
+
+# Studio renderer tests
+node --test app/src/test/js/*.test.mjs
+
 # Lint fixes
 ./gradlew :app:ktlintFormat   # runs ktlint -F over app/src/**/*.kt
 ```
+
+Build types (`debug`, `staging`, `restricted`, `release`), CI checks, permissions, device
+compatibility, known limitations and release/rollback steps are documented in
+[docs/agent-release.md](docs/agent-release.md).
 
 ---
 

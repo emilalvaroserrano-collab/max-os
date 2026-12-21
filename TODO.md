@@ -152,8 +152,8 @@ Use the existing perception infrastructure to combine:
 
 ## 10.3 Incremental Screen Processing
 
-- [ ] Improve ScreenContext comparison logic.
-- [ ] Ignore irrelevant clock changes.
+- [x] Improve ScreenContext comparison logic. (ScreenContext.matches normalizes volatile labels)
+- [x] Ignore irrelevant clock changes. (VolatileContent: clock/countdown/progress on plain labels)
 - [ ] Ignore unrelated animation changes.
 - [ ] Ignore unrelated background content updates.
 - [ ] Detect meaningful target-state changes.
@@ -256,7 +256,7 @@ authorization and confirmation mechanisms.
 
 ## 11.5 Actual Outcome Verification
 
-- [ ] Extend existing TaskPlan goal checkpoints.
+- [x] Extend existing TaskPlan goal checkpoints. (GoalKind control/text/absent)
 - [ ] Verify expected screen transitions.
 - [ ] Verify expected UI-state changes.
 - [ ] Verify text was entered correctly.
@@ -513,35 +513,35 @@ instead of creating another independent observer.
 
 ## 14.2 Diagnostics Persistence
 
-- [ ] Verify existing observer database implementation.
-- [ ] Persist capability gaps.
-- [ ] Persist execution failure classifications.
-- [ ] Persist relevant redacted evidence.
-- [ ] Persist timestamps and task identifiers.
-- [ ] Track repeated occurrences.
-- [ ] Track resolved and unresolved findings.
-- [ ] Implement configurable retention.
-- [ ] Implement text export.
-- [ ] Implement JSON export.
-- [ ] Implement copy-to-clipboard.
-- [ ] Implement clear-history functionality.
+- [x] Verify existing observer database implementation. (SQLite + in-memory ledger)
+- [x] Persist capability gaps.
+- [x] Persist execution failure classifications.
+- [x] Persist relevant redacted evidence.
+- [x] Persist timestamps and task identifiers.
+- [x] Track repeated occurrences. (occurrenceCount)
+- [x] Track resolved and unresolved findings. (GapStatus)
+- [x] Implement configurable retention. (7/30/90 days or keep all, default 30)
+- [x] Implement text export.
+- [x] Implement JSON export.
+- [x] Implement copy-to-clipboard.
+- [x] Implement clear-history functionality. (Delete all records, confirmed)
 
 ## 14.3 Developer Settings
 
-- [ ] Verify the existing diagnostics settings page.
-- [ ] Keep diagnostics locked by default.
-- [ ] Support requested access code: 120221.
-- [ ] Treat this code as a UI gate, not strong authentication.
+- [x] Verify the existing diagnostics settings page.
+- [x] Keep diagnostics locked by default.
+- [x] Support requested access code: 120221.
+- [x] Treat this code as a UI gate, not strong authentication.
 - [ ] Use device authentication for sensitive diagnostic access.
-- [ ] Implement automatic relocking.
-- [ ] Implement attempt limiting.
-- [ ] Display observer findings.
+- [x] Implement automatic relocking. (15 min or app restart)
+- [x] Implement attempt limiting.
+- [x] Display observer findings.
 - [ ] Display activity logs.
 - [ ] Display failed operations.
-- [ ] Display missing capabilities.
-- [ ] Display suggested engineering TODOs.
-- [ ] Provide copy-to-clipboard.
-- [ ] Provide export as a text file.
+- [x] Display missing capabilities.
+- [x] Display suggested engineering TODOs. (recommended solution per record)
+- [x] Provide copy-to-clipboard.
+- [x] Provide export as a text file. (Download TXT; JSON too)
 
 ACCEPTANCE:
 
@@ -590,21 +590,21 @@ Existing components:
 
 ## 15.3 Durable Effect Journal
 
-- [ ] Extend EffectJournal.kt where necessary.
-- [ ] Persist unique action identifiers.
-- [ ] Persist task identifiers.
-- [ ] Persist execution timestamps.
-- [ ] Persist expected outcomes.
-- [ ] Persist observed outcomes.
+- [x] Extend EffectJournal.kt where necessary.
+- [x] Persist unique action identifiers. (EffectRecord.id)
+- [x] Persist task identifiers. (taskId)
+- [x] Persist execution timestamps. (at)
+- [x] Persist expected outcomes. (expected)
+- [x] Persist observed outcomes. (observed)
 - [ ] Persist transaction receipts where available.
-- [ ] Distinguish pending, completed, failed, and uncertain.
-- [ ] Preserve atomic journal updates.
-- [ ] Detect interrupted actions after process restart.
+- [x] Distinguish pending, completed, failed, and uncertain. (EffectState)
+- [x] Preserve atomic journal updates.
+- [x] Detect interrupted actions after process restart.
 - [ ] Reconcile pending actions against actual device state.
-- [ ] Prevent duplicate external side effects.
+- [x] Prevent duplicate external side effects. (pending/uncertain block new tracked effects)
 - [ ] Retry only when verified as appropriate.
 - [ ] Resume from the last verified checkpoint.
-- [ ] Request user review when outcomes remain uncertain.
+- [x] Request user review when outcomes remain uncertain. (Settings warning; clearing never repeats)
 
 ACCEPTANCE:
 
@@ -745,24 +745,24 @@ Priority: P0
 
 ## 18.1 Existing Unit Tests
 
-- [ ] Run every existing Kotlin unit test.
-- [ ] Run every existing JavaScript test.
-- [ ] Fix all failing tests.
+- [x] Run every existing Kotlin unit test. (468 per build type, 0 failures)
+- [x] Run every existing JavaScript test. (9 Studio renderer tests pass)
+- [x] Fix all failing tests.
 - [ ] Expand ToolRouterTest.
 - [ ] Expand OperatorTest.
-- [ ] Expand EffectJournalTest.
+- [x] Expand EffectJournalTest. (8 tests: states, recovery, bounded history, migration)
 - [ ] Expand ConfirmationBrokerTest.
-- [ ] Expand BuildCapabilitiesTest.
+- [x] Expand BuildCapabilitiesTest. (restricted vs full defaults follow BuildConfig)
 - [ ] Expand SessionManagerTest.
-- [ ] Expand ScreenContext coverage.
-- [ ] Expand TaskPlan coverage.
-- [ ] Expand observer-agent coverage.
-- [ ] Add regression tests for every confirmed defect.
+- [x] Expand ScreenContext coverage. (ScreenContextTest, VolatileContentTest)
+- [x] Expand TaskPlan coverage. (TaskPlanTest: 12 tests incl. control/text/absent)
+- [x] Expand observer-agent coverage. (retention, JSON report, pruning)
+- [x] Add regression tests for every confirmed defect. (accessibility discovery, journal commit failure)
 
 ## 18.2 Android Instrumentation
 
-- [ ] Configure app/src/androidTest.
-- [ ] Configure AndroidX Test.
+- [x] Configure app/src/androidTest. (OnboardingInstrumentedTest, DeviceStorageInstrumentedTest)
+- [x] Configure AndroidX Test. (runner, ext-junit, core, Compose test)
 - [ ] Configure UI Automator.
 - [ ] Configure Espresso where appropriate.
 - [ ] Create deterministic test applications.
@@ -852,21 +852,21 @@ Priority: P0
 
 ## 19.1 Build Configuration
 
-- [ ] Audit app/build.gradle.kts.
-- [ ] Verify debug build.
-- [ ] Verify staging build.
-- [ ] Verify restricted build.
-- [ ] Verify release build.
-- [ ] Verify build-specific application IDs.
-- [ ] Verify BuildConfig capability flags.
-- [ ] Verify merged Android manifests.
-- [ ] Verify restricted permission removal.
-- [ ] Verify restricted tool filtering.
-- [ ] Verify R8 minification.
-- [ ] Verify ProGuard rules.
+- [x] Audit app/build.gradle.kts. (unit tests enabled for every build type)
+- [x] Verify debug build. (installed and launched on Pixel 8 AVD)
+- [x] Verify staging build.
+- [x] Verify restricted build. (lint clean, signed APK)
+- [x] Verify release build. (signed APKs + AAB)
+- [x] Verify build-specific application IDs. (com.maxos.app, .restricted, .staging)
+- [x] Verify BuildConfig capability flags. (PHONE_CONTROL/DIAG per variant)
+- [x] Verify merged Android manifests. (aapt2 dump per build type)
+- [x] Verify restricted permission removal. (telephony, SMS, camera, location, alarms, boot, Shizuku)
+- [x] Verify restricted tool filtering. (BuildCapabilitiesTest)
+- [x] Verify R8 minification. (mapping files for release/restricted/staging)
+- [x] Verify ProGuard rules. (proguard-android-optimize.txt + app/proguard-rules.pro)
 - [ ] Verify release dependency configuration.
 - [ ] Resolve critical dependency issues.
-- [ ] Verify signing configuration.
+- [x] Verify signing configuration. (release APK, restricted APK and AAB signed CN=Max OS)
 
 IMPORTANT:
 
@@ -880,46 +880,46 @@ phone-use functionality.
 
 Update .github/workflows/ci.yml.
 
-- [ ] Run ktlintCheck.
-- [ ] Run detekt.
-- [ ] Run lintDebug.
-- [ ] Run testDebugUnitTest.
-- [ ] Run assembleDebug.
-- [ ] Run lintRestricted.
-- [ ] Run testRestrictedUnitTest.
-- [ ] Run assembleRestricted.
-- [ ] Run assembleStaging.
-- [ ] Run release build verification.
-- [ ] Run instrumentation tests on an Android emulator.
-- [ ] Run JavaScript renderer tests.
-- [ ] Upload build artifacts.
-- [ ] Upload test reports.
-- [ ] Upload lint reports.
-- [ ] Prevent release when mandatory checks fail.
+- [x] Run ktlintCheck.
+- [x] Run detekt.
+- [x] Run lintDebug.
+- [x] Run testDebugUnitTest.
+- [x] Run assembleDebug.
+- [x] Run lintRestricted.
+- [x] Run testRestrictedUnitTest.
+- [x] Run assembleRestricted.
+- [x] Run assembleStaging.
+- [x] Run release build verification.
+- [x] Run instrumentation tests on an Android emulator. (Pixel 8 AVD, API 37.2: 6/6 pass; CI emulator job added)
+- [x] Run JavaScript renderer tests.
+- [x] Upload build artifacts.
+- [x] Upload test reports.
+- [x] Upload lint reports.
+- [x] Prevent release when mandatory checks fail. (no publish step; every Gradle check fails the job)
 
 Verify actual Gradle task names before updating CI.
 
 ## 19.3 Documentation
 
-- [ ] Create missing docs/agent-release.md.
-- [ ] Update README.md.
-- [ ] Update development.md.
-- [ ] Update TODO.md.
-- [ ] Document installation.
-- [ ] Document onboarding.
-- [ ] Document required Android permissions.
-- [ ] Document model-provider configuration.
-- [ ] Document execution modes.
-- [ ] Document floating orb controls.
-- [ ] Document caption controls.
-- [ ] Document observer diagnostics.
-- [ ] Document build-type differences.
-- [ ] Document device compatibility.
-- [ ] Document known limitations.
-- [ ] Document troubleshooting.
-- [ ] Document release and rollback procedures.
-- [ ] Remove broken documentation references.
-- [ ] Remove obsolete architecture descriptions.
+- [x] Create missing docs/agent-release.md.
+- [x] Update README.md.
+- [x] Update development.md.
+- [x] Update TODO.md.
+- [x] Document installation.
+- [x] Document onboarding.
+- [x] Document required Android permissions.
+- [x] Document model-provider configuration.
+- [x] Document execution modes.
+- [x] Document floating orb controls.
+- [x] Document caption controls.
+- [x] Document observer diagnostics.
+- [x] Document build-type differences.
+- [x] Document device compatibility.
+- [x] Document known limitations.
+- [x] Document troubleshooting.
+- [x] Document release and rollback procedures.
+- [x] Remove broken documentation references. (README/development links verified)
+- [x] Remove obsolete architecture descriptions. (stale baseline references updated)
 
 ============================================================
 M20 — FINAL PRODUCTION RELEASE
@@ -929,52 +929,52 @@ Priority: P0
 
 ## 20.1 Product Identity
 
-- [ ] Verify application name: MAX-OS.
-- [ ] Verify application icon.
-- [ ] Verify adaptive launcher icon.
-- [ ] Verify splash screen.
-- [ ] Verify application package identity.
-- [ ] Verify version name.
-- [ ] Verify version code.
-- [ ] Verify notification icon.
-- [ ] Verify consistent branding.
-- [ ] Remove development-only branding.
+- [x] Verify application name: MAX-OS. (launcher label "Max OS" in every build type)
+- [x] Verify application icon.
+- [x] Verify adaptive launcher icon.
+- [x] Verify splash screen.
+- [x] Verify application package identity.
+- [x] Verify version name. (0.7.3)
+- [x] Verify version code. (11)
+- [x] Verify notification icon. (ic_stat_max)
+- [x] Verify consistent branding. (BrandTest)
+- [x] Remove development-only branding. (same label and icon in all builds)
 
 ## 20.2 Production Cleanup
 
-- [ ] Remove unused imports.
+- [x] Remove unused imports. (ktlintCheck)
 - [ ] Remove unreachable code.
-- [ ] Remove obsolete dependencies.
+- [x] Remove obsolete dependencies. (every catalog entry referenced; androidx-test-core declared explicitly)
 - [ ] Remove duplicate implementations.
 - [ ] Remove unused assets.
-- [ ] Remove hardcoded development endpoints.
-- [ ] Remove hardcoded API credentials.
-- [ ] Remove temporary debugging code.
-- [ ] Disable inappropriate verbose production logging.
-- [ ] Preserve useful diagnostic logging.
-- [ ] Verify production configuration defaults.
-- [ ] Verify clean installation.
-- [ ] Verify upgrade installation.
-- [ ] Verify uninstall behavior.
+- [x] Remove hardcoded development endpoints. (only local gateway/sandbox 127.0.0.1 and public API hosts)
+- [x] Remove hardcoded API credentials. (grep found none)
+- [x] Remove temporary debugging code. (no TODO/FIXME/HACK; adb hooks only in debug/staging)
+- [x] Disable inappropriate verbose production logging. (DiagLog only; BuildConfig.DIAG=false in release/restricted)
+- [x] Preserve useful diagnostic logging. (DiagLog ring buffer in debug/staging)
+- [x] Verify production configuration defaults.
+- [x] Verify clean installation. (fresh Pixel 8 AVD)
+- [x] Verify upgrade installation. (adb install -r succeeded)
+- [x] Verify uninstall behavior. (package and data dir removed)
 
 ## 20.3 Release Artifacts
 
-- [ ] Generate signed production APK.
-- [ ] Generate signed Android App Bundle.
-- [ ] Generate restricted evaluation APK.
-- [ ] Generate SHA-256 checksums.
-- [ ] Generate R8 mapping files.
-- [ ] Generate release notes.
-- [ ] Generate dependency inventory.
-- [ ] Generate final test report.
+- [x] Generate signed production APK. (dist/MaxOS-0.7.3.apk, -arm64.apk)
+- [x] Generate signed Android App Bundle. (dist/MaxOS-0.7.3.aab)
+- [x] Generate restricted evaluation APK. (dist/MaxOS-0.7.3-restricted.apk)
+- [x] Generate SHA-256 checksums. (dist/SHA256SUMS.txt)
+- [x] Generate R8 mapping files. (dist/mapping/)
+- [x] Generate release notes. (dist/RELEASE-NOTES-0.7.3.md)
+- [x] Generate dependency inventory. (dist/dependencies-0.7.3.txt)
+- [x] Generate final test report. (dist/TEST-REPORT-0.7.3.txt)
 - [ ] Generate final benchmark report.
-- [ ] Generate device compatibility report.
-- [ ] Securely preserve release signing credentials.
+- [x] Generate device compatibility report. (dist/DEVICE-COMPAT-0.7.3.md)
+- [x] Securely preserve release signing credentials. (keystore outside repo, password in keychain)
 
 ## 20.4 Repository Finalization
 
-- [ ] Verify all completed changes are committed.
-- [ ] Verify the working tree is clean.
+- [x] Verify all completed changes are committed.
+- [x] Verify the working tree is clean.
 - [ ] Verify all required CI checks pass.
 - [ ] Push the completed web-os branch.
 - [ ] Create the release pull request.
