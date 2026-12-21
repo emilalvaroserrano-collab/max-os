@@ -28,6 +28,26 @@ class ConfirmationBrokerTest {
         assertFalse(ok(hold()))
     }
 
+    @Test fun sameTickYesCannotBeReusedForANewQuestion() {
+        val id = hold()
+        b.noteUserTranscript("yes")
+        assertTrue(ok(id))
+        assertFalse(ok(hold()))
+    }
+
+    @Test fun expiresAtThirtySeconds() {
+        val id = hold()
+        now += 30_000
+        b.noteUserTranscript("yes")
+        assertFalse(ok(id))
+    }
+
+    @Test fun aCorrectionIsNotApproval() {
+        val id = hold()
+        b.noteUserTranscript("yes, but send it to someone else")
+        assertFalse(ok(id))
+    }
+
     @Test fun refusalWins() {
         val id = hold()
         b.noteUserTranscript("yes... no wait")

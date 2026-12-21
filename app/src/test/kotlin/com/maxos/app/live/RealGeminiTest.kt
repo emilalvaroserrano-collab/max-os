@@ -32,7 +32,7 @@ class RealGeminiTest {
     /** Three parallel sessions with recorded speech (16 kHz WAV in MAXOS_WAV); details in matrix.txt. */
     @Test
     fun spokenRequestBecomesAToolCall() = runBlocking {
-        val base = LiveConfig(systemInstruction = systemInstruction(Voice.DEFAULT, false), functionDeclarations = ToolDeclarations.array)
+        val base = LiveConfig(systemInstruction = systemInstruction(Voice.DEFAULT, com.maxos.app.storage.ControlMode.APPROVAL.instruction), functionDeclarations = ToolDeclarations.array)
         val cases = listOf(base, base, base)
         val results = cases.map { c -> async(Dispatchers.Default) { runCase(c) } }.map { it.await() }
         File(System.getenv("MAXOS_OUT"), "matrix.txt").writeText(results.joinToString("\n"))

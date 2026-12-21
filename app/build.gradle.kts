@@ -16,6 +16,7 @@ android {
         versionName = "0.7.3"
         // -Pabi=arm64-v8a builds a smaller APK for modern phones only.
         buildConfigField("boolean", "DIAG", "false")
+        buildConfigField("boolean", "PHONE_CONTROL", "true")
         // Optional pinned Termux APK checksum for the verified installer; empty disables APK installs.
         val termuxHash = providers.gradleProperty("termuxApkSha256").orElse("").get()
         buildConfigField("String", "TERMUX_APK_SHA256", "\"$termuxHash\"")
@@ -41,6 +42,13 @@ android {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
+        }
+        // Evaluation only. No debug receiver, accessibility service or Power input provider.
+        create("restricted") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".restricted"
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "PHONE_CONTROL", "false")
         }
         // The release code with the debug adb hooks, installable next to the real app, to test what R8 did.
         create("staging") {

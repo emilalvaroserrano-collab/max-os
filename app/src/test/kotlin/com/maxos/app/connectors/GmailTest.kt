@@ -67,14 +67,28 @@ class GmailTest {
 
         val draftBody = server.takeRequest()
         assertTrue(draftBody.body!!.utf8().contains("raw"))
-        val draftPreview = """{"id":"d1","message":{"payload":{"mimeType":"text/plain","headers":[{"name":"To","value":"kim@example.com"},{"name":"Subject","value":"Dinner"}],"body":{"data":"bGF0ZQ"}}}}"""
+        val draftPreview = """{"id":"d1","message":{"id":"rev1","payload":{"mimeType":"text/plain","headers":[{"name":"To","value":"kim@example.com"},{"name":"Subject","value":"Dinner"}],"body":{"data":"bGF0ZQ"}}}}"""
         val skill = GmailSkill(client)
         server.enqueue(MockResponse(body = draftPreview))
         val held = skill.prepare("email_send", buildJsonObject { put("draft_id", "d1") }) { true } as Step.Ask
         assertTrue(held.question.contains("kim@example.com"))
         assertTrue(held.question.contains("Dinner"))
-        server.enqueue(MockResponse(body = "{}"))
+        server.enqueue(MockResponse(body = draftPreview))
+        server.enqueue(MockResponse(body = """{"id":"sent1"}"""))
         assertEquals(ToolStatus.DONE, held.run().status)
+        repeat(2) { assertEquals("GET", server.takeRequest().method) }
+        val send = server.takeRequest()
+        assertEquals("/gmail/v1/users/me/drafts/send", send.url.encodedPath)
+        assertEquals("""{"id":"d1"}""", send.body!!.utf8())
+    }
+
+    @Test fun editedDraftNeedsFreshApprovalEvenWithSameSubjectAndRecipient() = runTest {
+        val before = """{"id":"d1","message":{"id":"rev1","payload":{"headers":[{"name":"To","value":"ana@example.org"}]}}}"""
+        server.enqueue(MockResponse(body = before))
+        server.enqueue(MockResponse(body = before.replace("rev1", "rev2")))
+        val held = GmailSkill(client).prepare("email_send", buildJsonObject { put("draft_id", "d1") }) { false } as Step.Ask
+        assertEquals(ToolStatus.BLOCKED, held.run().status)
+        assertEquals(2, server.requestCount)
     }
 
     @Test fun downloadsAndSavesSelectedAttachment() = runTest {

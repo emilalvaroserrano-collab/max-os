@@ -45,7 +45,6 @@ import com.maxos.app.core.AgentStateHolder
 import com.maxos.app.observer.ObserverHub
 import com.maxos.app.service.MaxOsForegroundService
 import com.maxos.app.storage.AgentSettings
-import com.maxos.app.storage.ControlMode
 import com.maxos.app.storage.ConversationStore
 import com.maxos.app.storage.MemoryStore
 import com.maxos.app.storage.SecureApiKeyStore
@@ -191,7 +190,7 @@ class MainActivity : ComponentActivity() {
                 onControlModeChange = {
                     settings.controlMode = it
                     controlMode = it
-                    if (state.active) MaxOsForegroundService.controlModeChanged(this, it == ControlMode.AUTONOMOUS)
+                    if (state.active) MaxOsForegroundService.controlModeChanged(this)
                 },
                 wakeWordOn = wakeWordOn,
                 onWakeWordChange = setWakeWord,
@@ -242,7 +241,7 @@ class MainActivity : ComponentActivity() {
                 onShutdown = {
                     setWakeWord(false)
                     if (state.active) MaxOsForegroundService.stop(this)
-                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    if (com.maxos.app.BuildConfig.PHONE_CONTROL) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     finishAffinity()
                 }
             )

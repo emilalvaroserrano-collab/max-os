@@ -28,6 +28,7 @@ interface SessionTools {
     /** Barge-in: stops whatever is running right now (A4). */
     fun cancelActing() = Unit
     fun takeOver() = cancelActing()
+    fun steer() = takeOver()
     fun onUserSaid(text: String)
     fun onMaxSaid(text: String) = Unit
 
@@ -71,6 +72,8 @@ class SessionManager(
 
     private var audioStarted = false
     private var activeCalls = 0
+    private var controlRevision = 0L
+    private val recentCalls = LinkedHashSet<String>()
 
     fun start(firstMessage: String? = null) {
         state.value = AgentState(phase = AgentPhase.Connecting, textOnly = firstMessage != null)
@@ -122,6 +125,7 @@ class SessionManager(
     /** Cancel work locally. No server response can restart it while the user has control. */
     fun takeOver() {
         if (ended || !state.value.ready || state.value.takenOver) return
+        controlRevision++
         state.update { it.copy(takenOver = true, phase = AgentPhase.Listening, activity = null, level = 0f) }
         pendingSilent = null
         userTurn.clear()
@@ -141,9 +145,10 @@ class SessionManager(
     fun submit(raw: String) {
         val message = raw.trim().take(MAX_MESSAGE)
         if (message.isEmpty() || ended || ending || !state.value.ready) return
+        controlRevision++
         if (!state.value.takenOver) {
             if (audioStarted) audio.flush()
-            tools?.takeOver()
+            tools?.steer()
         }
         userTurn.clear()
         maxTurn.clear()
@@ -157,6 +162,8 @@ class SessionManager(
     }
 
     fun stop() = finish(null)
+
+    fun spendingLimitReached() = finish("Your estimated session spending limit was reached. Check Usage in Settings.")
 
     /** App-side news for the model (§3.4). [text] is built by code, never raw screen text. */
     fun pushUpdate(text: String) {
@@ -284,6 +291,7 @@ class SessionManager(
             }
 
             LiveEvent.Interrupted -> {
+                controlRevision++
                 if (audioStarted) audio.flush() // barge-in: silence now
                 tools?.cancelActing()
                 flushMaxTurn()
@@ -326,16 +334,27 @@ class SessionManager(
     }
 
     private fun runTool(call: ToolCall) {
+        // A reconnect can replay a tool frame. Never dispatch the same call twice.
+        if (call.id.isNotBlank() && !recentCalls.add(call.id)) {
+            backend.sendToolResponse(call.id, call.name, ToolResult.blocked("Duplicate request. Check the current state before proceeding.").toJson())
+            return
+        }
+        if (recentCalls.size > 512) recentCalls.remove(recentCalls.first())
+        val revision = controlRevision
         scope.launch {
             DiagLog.log { "call ${call.id} ${call.name} ${call.sizes()}" }
             activeCalls++
             state.update { it.copy(acting = true) }
             val result = try {
-                if (state.value.takenOver) {
+                if (state.value.takenOver || revision != controlRevision) {
                     ToolResult.cancelled()
                 } else {
                     val r = tools?.execute(call) ?: ToolResult.failed("Phone control isn't available.")
-                    drainSilent()?.let { ctx -> r.copy(summary = "${r.summary} [Context: $ctx]") } ?: r
+                    if (revision != controlRevision) {
+                        ToolResult.cancelled()
+                    } else {
+                        drainSilent()?.let { ctx -> r.copy(summary = "${r.summary} [Context: $ctx]") } ?: r
+                    }
                 }
             } finally {
                 activeCalls--

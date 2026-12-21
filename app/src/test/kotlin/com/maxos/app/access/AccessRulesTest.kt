@@ -36,6 +36,8 @@ class AccessRulesTest {
 
     @Test fun screenshotRefusals() {
         assertNull(snapshotRefusal("com.game", emptyList(), "com.maxos.app"))
+        assertNotNull(snapshotRefusal("com.game", listOf(UiNode(editable = true, hint = "Verification code")), "com.maxos.app"))
+        assertNotNull(snapshotRefusal("com.game", listOf(UiNode(editable = true, viewId = "enter_card_number")), "com.maxos.app"))
         assertNotNull(snapshotRefusal(null, emptyList(), "com.maxos.app"))
         assertNotNull(snapshotRefusal("com.maxos.app", emptyList(), "com.maxos.app"))
         assertNotNull(snapshotRefusal("com.paypal.android", emptyList(), "com.maxos.app"))

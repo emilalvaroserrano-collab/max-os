@@ -3,6 +3,7 @@ package com.maxos.app.agent
 import com.maxos.app.access.Pt
 import com.maxos.app.coworkers.FieldKind
 import com.maxos.app.coworkers.ScreenRead
+import com.maxos.app.planner.TaskPlan
 import com.maxos.app.storage.AppMapStore
 
 /** What a target points at, for the SafetyGuard. [password] also covers codes, cards and account numbers. */
@@ -88,7 +89,8 @@ interface PhoneController {
 /** Background multi-step tasks (Operator). */
 interface TaskRunner {
     val running: Boolean
-    suspend fun run(goal: String): ToolResult
+    fun paused(id: String): Boolean
+    suspend fun run(goal: String, plan: TaskPlan = TaskPlan(emptyList()), replaceId: String? = null, resumeApproved: Boolean = false): ToolResult
     fun status(taskId: String): ToolResult
     fun stop(taskId: String?): ToolResult
 }

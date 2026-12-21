@@ -11,7 +11,6 @@ import com.maxos.app.access.SensitiveApps
 import com.maxos.app.agent.ToolResult
 import com.maxos.app.agent.str
 import com.maxos.app.storage.AgentSettings
-import com.maxos.app.storage.MemoryStore
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -43,8 +42,8 @@ class NotificationSkill(private val inbox: Inbox) : Skill {
         val note = keys[args.str("id")] ?: return failed("List the notifications first and use one of their ids.")
         if (!note.canReply) return failed("${note.app} doesn't allow replying from the notification. Open the app instead.")
         val text = args.str("text") ?: return failed("What should the reply say?")
-        val risky = MemoryStore.isSecret(text) || DirectSkill.hasCode(text)
-        return Step.Ask("Reply to ${note.title} on ${note.app}: \"$text\"?", risky) {
+        return Step.Ask("Reply to ${note.title} on ${note.app}: \"$text\"?") {
+            if (inbox.notes().none { it.copy(minutesAgo = note.minutesAgo) == note }) return@Ask ToolResult.blocked("The notification changed. Review it again.")
             if (inbox.reply(note.key, text)) ToolResult.done("Reply handed to ${note.app}.") else ToolResult.failed("That notification is gone, so nothing was sent.")
         }
     }

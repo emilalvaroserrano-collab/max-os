@@ -168,6 +168,17 @@ class SessionManagerTest {
         assertEquals("run tap", tools.log.last())
     }
 
+    @Test fun replayedCallIsNotDispatchedTwice() = runTest(UnconfinedTestDispatcher()) {
+        val m = manager()
+        m.start()
+        val event = LiveEvent.ToolCalls(listOf(ToolCall("fc_same", "tap", JsonObject(emptyMap()))))
+        backend.flow.emit(event)
+        backend.flow.emit(event)
+        assertEquals(listOf("run tap"), tools.log)
+        assertEquals("blocked", backend.responses.last().second)
+        m.stop()
+    }
+
     @Test fun onlyActiveWorkYieldsToOutsideTouch() {
         val working = AgentState(phase = AgentPhase.Listening, acting = true)
         assertTrue(working.yieldOnTouch)

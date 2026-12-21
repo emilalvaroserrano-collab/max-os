@@ -10,6 +10,7 @@ class SpeedLogTest {
         assertEquals(10, s.count)
         assertEquals(500, s.p50)
         assertEquals(900, s.p90)
+        assertEquals(1000, s.p95)
     }
 
     @Test
@@ -27,6 +28,6 @@ class SpeedLogTest {
 
     @Test
     fun emptyIsZero() {
-        assertEquals(SpeedLog.Stats(0, 0, 0), SpeedLog.of(emptyList()))
+        assertEquals(SpeedLog.Stats(0, 0, 0, 0), SpeedLog.of(emptyList()))
     }
 }

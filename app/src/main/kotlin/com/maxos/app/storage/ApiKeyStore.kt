@@ -20,6 +20,8 @@ class SecretPrefs(context: Context, fileName: String) {
         k to plain
     }.toMap()
 
+    internal fun contains(key: String) = raw.contains(key)
+
     fun edit(): Editor = Editor()
 
     inner class Editor {
@@ -34,10 +36,14 @@ class SecretPrefs(context: Context, fileName: String) {
             return this
         }
 
-        fun apply() {
+        fun apply() = prepared().apply()
+
+        internal fun commit() = prepared().commit()
+
+        private fun prepared(): android.content.SharedPreferences.Editor {
             val editor = raw.edit()
             puts.forEach { (k, v) -> if (v == null) editor.remove(k) else editor.putString(k, box.seal(v)) }
-            editor.apply()
+            return editor
         }
     }
 }

@@ -30,9 +30,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,10 +51,12 @@ import com.maxos.app.audio.AudioEngine
 import com.maxos.app.observer.ObserverHub
 import com.maxos.app.storage.AppMapStore
 import com.maxos.app.storage.ControlMode
+import com.maxos.app.storage.EffectJournal
 import com.maxos.app.storage.ThinkingStyle
 import com.maxos.app.voice.Voice
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -103,7 +107,6 @@ fun SettingsScreen(
     onOpenObserver: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var confirmAutonomous by remember { mutableStateOf(false) }
     var confirmShutdown by remember { mutableStateOf(false) }
 
     if (confirmShutdown) {
@@ -126,32 +129,6 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmShutdown = false }) { Text("Cancel") }
-            }
-        )
-    }
-
-    if (confirmAutonomous) {
-        AlertDialog(
-            onDismissRequest = { confirmAutonomous = false },
-            title = { Text("Give ${voice.displayName} full control?") },
-            text = {
-                Text(
-                    "Max will call people, send messages, make payments, delete things and type passwords without asking first. A misread screen or a trick message could cause a mistake. " +
-                        "Max still asks before messaging or calling a number you don't know, or sending a code. " +
-                        "Hard blocks still apply: enabling accessibility or granting permissions, changing Max OS settings, " +
-                        "blind taps on secure screens, and passwords the model invented."
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmAutonomous = false
-                        onControlModeChange(ControlMode.AUTONOMOUS)
-                    }
-                ) { Text("Give full control") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmAutonomous = false }) { Text("Keep asking") }
             }
         )
     }
@@ -219,54 +196,74 @@ fun SettingsScreen(
             LinkRow("Notes", if (noteCount == 0) "None yet" else "$noteCount", onOpenNotes)
         }
 
-        Section("Safety") {
-            ControlOption(
-                title = "Ask me first (recommended)",
-                description = "Max asks before calling, sending messages, making payments, deleting things, changing account settings or typing passwords. Payments also need an on-screen Approve tap.",
-                selected = controlMode == ControlMode.APPROVAL,
-                onClick = { onControlModeChange(ControlMode.APPROVAL) }
-            )
-            ControlOption(
-                title = "Full control",
-                description = "Max acts without asking. Use this when you trust the current task and want it to run end to end.",
-                selected = controlMode == ControlMode.AUTONOMOUS,
-                onClick = { if (controlMode != ControlMode.AUTONOMOUS) confirmAutonomous = true }
-            )
-            Note(
-                "Some things stay blocked even in full control: accessibility and permission changes, Max's own settings, " +
-                    "blind taps on protected screens, and made-up passwords."
-            )
+        val app = LocalContext.current.applicationContext
+        val effects = remember(app) { EffectJournal.open(app) }
+        val review by effects.needsReview.collectAsState()
+        val scope = rememberCoroutineScope()
+        if (review) {
+            Section("Interrupted action") {
+                Note("A previous action may have gone through. Check the relevant app before trying again. Clearing this warning will not repeat the action.")
+                OutlinedButton(onClick = { scope.launch { effects.reviewed() } }) {
+                    Text("I checked the result")
+                }
+            }
         }
 
-        Section("Phone control") {
-            Text(if (phoneControlOn) "On" else "Off", style = MaterialTheme.typography.titleMedium, color = if (phoneControlOn) MaxColors.ember else MaxColors.text)
-            SwitchRow("Show what I'm doing", actionTrailOn, onActionTrailChange)
-            Note("A soft fingertip and outline show where Max is about to touch, before it happens. Turn it off for a quieter screen; reduced motion shows outlines only.")
-            SwitchRow("Power input", powerInputOn, onPowerInputChange)
-            Note(
-                "For apps that ignore accessibility actions, Max can tap, swipe and type through a helper " +
-                    "the user installs and starts (Shizuku). Off by default."
-            )
-            if (phoneControlOn) {
-                Note("Max can read the screen and tap, type and scroll while you talk.")
-                OutlinedButton(onClick = onOpenAccessibilitySettings) { Text("Open Accessibility settings") }
-            } else {
-                Note("Follow these steps once. This page updates by itself when it's on.")
-                GuideStep(
-                    number = 1,
-                    text = "Open Accessibility. Find Max OS, usually under \"Downloaded apps\" or \"Installed apps\", and tap it.",
-                    button = "Open Accessibility settings",
-                    onClick = onOpenAccessibilitySettings
+        if (com.maxos.app.BuildConfig.PHONE_CONTROL) {
+            Section("Control mode") {
+                ControlOption(
+                    title = "Show me",
+                    description = "Read the screen and point out controls. You do the tapping and typing.",
+                    selected = controlMode == ControlMode.GUIDE,
+                    onClick = { onControlModeChange(ControlMode.GUIDE) }
                 )
-                GuideStep(number = 2, text = "Turn the Max OS switch on, then tap Allow. If it worked, you're done.")
-                if (Build.VERSION.SDK_INT >= 33) {
+                ControlOption(
+                    title = "Do this",
+                    description = "Use individual tools without background jobs or action batches.",
+                    selected = controlMode == ControlMode.DIRECT,
+                    onClick = { onControlModeChange(ControlMode.DIRECT) }
+                )
+                ControlOption(
+                    title = "Work on this",
+                    description = "Let Max plan and carry out several steps across apps.",
+                    selected = controlMode == ControlMode.APPROVAL,
+                    onClick = { onControlModeChange(ControlMode.APPROVAL) }
+                )
+                Note("Changing mode stops current work. Calls, sends, account changes, passwords and destructive actions still require approval. Payments require both a spoken yes and an Approve tap.")
+            }
+        }
+
+        if (com.maxos.app.BuildConfig.PHONE_CONTROL) {
+            Section("Phone control") {
+                Text(if (phoneControlOn) "On" else "Off", style = MaterialTheme.typography.titleMedium, color = if (phoneControlOn) MaxColors.ember else MaxColors.text)
+                SwitchRow("Show what I'm doing", actionTrailOn, onActionTrailChange)
+                Note("A soft fingertip and outline show where Max is about to touch, before it happens. Turn it off for a quieter screen; reduced motion shows outlines only.")
+                SwitchRow("Power input", powerInputOn, onPowerInputChange)
+                Note(
+                    "For apps that ignore accessibility actions, Max can tap, swipe and type through a helper " +
+                        "the user installs and starts (Shizuku). Off by default."
+                )
+                if (phoneControlOn) {
+                    Note("Max can read the screen and tap, type and scroll while you talk.")
+                    OutlinedButton(onClick = onOpenAccessibilitySettings) { Text("Open Accessibility settings") }
+                } else {
+                    Note("Follow these steps once. This page updates by itself when it's on.")
                     GuideStep(
-                        number = 3,
-                        text = "Only if Android says \"Restricted setting\": close that message, open App info, tap ⋮ in the top corner, " +
-                            "choose \"Allow restricted settings\", then repeat steps 1 and 2. The ⋮ option appears only after you've tried step 2.",
-                        button = "Open App info",
-                        onClick = onOpenAppSettings
+                        number = 1,
+                        text = "Open Accessibility. Find Max OS, usually under \"Downloaded apps\" or \"Installed apps\", and tap it.",
+                        button = "Open Accessibility settings",
+                        onClick = onOpenAccessibilitySettings
                     )
+                    GuideStep(number = 2, text = "Turn the Max OS switch on, then tap Allow. If it worked, you're done.")
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        GuideStep(
+                            number = 3,
+                            text = "Only if Android says \"Restricted setting\": close that message, open App info, tap ⋮ in the top corner, " +
+                                "choose \"Allow restricted settings\", then repeat steps 1 and 2. The ⋮ option appears only after you've tried step 2.",
+                            button = "Open App info",
+                            onClick = onOpenAppSettings
+                        )
+                    }
                 }
             }
         }
