@@ -412,8 +412,8 @@ Enhance the existing orb. Do not build a second overlay.
 - [ ] Make the orb compact and premium.
 - [ ] Implement smooth state transitions.
 - [ ] Verify drag positioning.
-- [ ] Implement edge snapping.
-- [ ] Persist the last orb position.
+- [ ] Implement edge snapping. (implemented: OrbArea.snap, JVM-tested; needs device check)
+- [ ] Persist the last orb position. (implemented: AgentSettings.orbSpot; needs device check)
 - [ ] Verify tap-to-activate.
 - [ ] Verify tap-to-interrupt.
 - [ ] Verify long-press controls.
@@ -421,7 +421,7 @@ Enhance the existing orb. Do not build a second overlay.
 - [ ] Automatically reposition when blocking a target.
 - [ ] Temporarily hide during relevant screen captures.
 - [ ] Restore the orb after screen capture.
-- [ ] Handle screen rotation.
+- [ ] Handle screen rotation. (implemented: relative OrbSpot re-resolved on configuration change, JVM-tested; needs device check)
 - [ ] Handle keyboard appearance.
 - [ ] Handle fullscreen applications.
 - [x] Prevent duplicate orb instances. (Pixel 8 AVD cycle test)
@@ -437,22 +437,22 @@ PAUSED      - Static paused indicator
 ERROR       - Concise error indicator
 DISCONNECTED- Neutral disconnected indicator
 
-- [ ] Ensure animations reflect actual runtime state.
-- [ ] Do not simulate listening or execution when inactive.
-- [ ] Optimize animation CPU and GPU usage.
+- [ ] Ensure animations reflect actual runtime state. (implemented: orbMood mapping, JVM-tested; needs device check)
+- [x] Do not simulate listening or execution when inactive. (JVM: OrbMoodTest, idle sessions render no activity)
+- [ ] Optimize animation CPU and GPU usage. (implemented: only thinking/executing schedule frames, at 20 fps; needs device check)
 
 ## 13.4 Captions
 
-- [ ] Verify existing real-time caption implementation.
+- [x] Verify existing real-time caption implementation. (JVM: CaptionerTest, SessionManagerTest)
 - [ ] Add or finalize caption visibility toggle.
-- [ ] Persist the user's caption preference.
+- [ ] Persist the user's caption preference. (implemented: AgentSettings.captions; needs device check)
 - [ ] Display user speech transcription.
 - [ ] Display MAX speech transcription.
 - [ ] Synchronize captions with audio.
-- [ ] Support partial streaming transcripts.
+- [x] Support partial streaming transcripts. (JVM: CaptionerTest joins fragments into rows)
 - [ ] Replace partial transcripts with finalized text.
 - [ ] Prevent duplicate caption lines.
-- [ ] Implement automatic caption dismissal.
+- [x] Implement automatic caption dismissal. (8 s after Max goes quiet; JVM: SessionManagerTest.captionsDismissThemselvesAfterMaxFinishes)
 - [ ] Support readable text sizing.
 - [ ] Prevent captions from blocking actionable UI.
 - [ ] Keep captions optional.

@@ -3,11 +3,13 @@ package com.maxos.app.overlay
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -23,6 +25,7 @@ import com.maxos.app.core.AgentState
 import com.maxos.app.core.AgentStateHolder
 import com.maxos.app.core.PendingConfirmation
 import com.maxos.app.service.MaxOsForegroundService
+import com.maxos.app.storage.AgentSettings
 import com.maxos.app.voice.VoiceStore
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
@@ -53,6 +56,7 @@ class OrbOverlay(private val context: Context) {
     private var capturing = false
     private val hideError = Runnable { renderChip(null) }
     private var homeX: Int? = null
+    private val settings = AgentSettings(context)
 
     private val params = LayoutParams(
         dp(56),
@@ -62,8 +66,10 @@ class OrbOverlay(private val context: Context) {
         PixelFormat.TRANSLUCENT
     ).apply {
         gravity = Gravity.TOP or Gravity.START
-        x = context.resources.displayMetrics.widthPixels - dp(64)
-        y = context.resources.displayMetrics.heightPixels / 3
+        val (right, height) = settings.orbSpot
+        val (startX, startY) = area().resolve(OrbSpot(right, height))
+        x = startX
+        y = startY
     }
 
     fun show() {
@@ -75,6 +81,7 @@ class OrbOverlay(private val context: Context) {
             true
         }
         orb.setOnTouchListener(DragOrTap())
+        orb.onResized = { orb.post { place() } }
         wm.addView(orb, params)
         scope.launch { voices.current.collect { orb.name(it.displayName) } }
         scope.launch {
@@ -111,6 +118,19 @@ class OrbOverlay(private val context: Context) {
         renderCard(null)
         renderChip(null)
         wm.removeView(orb)
+    }
+
+    private fun area() = context.resources.displayMetrics.let { OrbArea(it.widthPixels, it.heightPixels, dp(56), dp(8), dp(44)) }
+
+    /** Puts the orb back where the user left it, on the current screen size. */
+    private fun place() {
+        if (!shown) return
+        val (right, height) = settings.orbSpot
+        val (x, y) = area().resolve(OrbSpot(right, height))
+        if (homeX != null) homeX = x else params.x = x
+        params.y = y
+        wm.updateViewLayout(orb, params)
+        chip?.let(::placeChip)
     }
 
     /** Lets touches through while Max gestures, and leaves the spot if a stroke crosses it. */
@@ -374,7 +394,13 @@ class OrbOverlay(private val context: Context) {
 
                 MotionEvent.ACTION_UP -> {
                     v.removeCallbacks(hold)
-                    if (!dragging && !held) v.performClick()
+                    if (dragging) {
+                        val spot = area().snap(params.x, params.y)
+                        settings.orbSpot = spot.right to spot.height
+                        place()
+                    } else if (!held) {
+                        v.performClick()
+                    }
                 }
             }
             return true
@@ -390,6 +416,18 @@ private class OrbView(context: Context) : View(context) {
     private var state = AgentState()
     private var flashing = false
     private var name = "Max"
+    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    /** The screen rotated or resized. */
+    var onResized: () -> Unit = {}
+
+    override fun onConfigurationChanged(newConfig: Configuration?) {
+        super.onConfigurationChanged(newConfig)
+        onResized()
+    }
 
     fun name(n: String) {
         name = n
@@ -401,7 +439,7 @@ private class OrbView(context: Context) : View(context) {
     }
 
     fun render(s: AgentState) {
-        if (s.phase == state.phase && s.screenShare == state.screenShare && abs(s.level - state.level) < 0.02f) return
+        if (orbMood(s) == orbMood(state) && s.phase == state.phase && s.screenShare == state.screenShare && abs(s.level - state.level) < 0.02f) return
         state = s
         describe()
         invalidate()
@@ -418,9 +456,16 @@ private class OrbView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val r = width / 2f
-        paint.color = if (flashing) Color.WHITE else EMBER
-        paint.alpha = if (state.active || flashing) 150 else 0
-        canvas.drawCircle(r, r, r * (0.86f + 0.14f * state.level), paint)
+        val mood = orbMood(state)
+        paint.color = when {
+            flashing -> Color.WHITE
+            mood == OrbMood.ERROR -> RED
+            mood == OrbMood.PAUSED || mood == OrbMood.DISCONNECTED -> GREY
+            else -> EMBER
+        }
+        paint.alpha = if (mood != OrbMood.IDLE || flashing) 150 else 0
+        val voice = if (mood == OrbMood.LISTENING || mood == OrbMood.SPEAKING) state.level else 0f
+        canvas.drawCircle(r, r, r * (0.86f + 0.14f * voice), paint)
         paint.color = INK
         val tile = r * 0.8f
         canvas.drawCircle(r, r, tile, paint)
@@ -428,11 +473,28 @@ private class OrbView(context: Context) : View(context) {
         val half = (tile * 1.5f).toInt()
         mark.setBounds(r.toInt() - half, r.toInt() - half, r.toInt() + half, r.toInt() + half)
         mark.draw(canvas)
+        drawMood(canvas, r, mood)
         if (state.screenShare) {
             // A red dot while Max can see the screen, opposite the mark's own spark.
-            paint.color = 0xFFEF4444.toInt()
+            paint.color = RED
             canvas.drawCircle(r * 0.35f, r * 1.65f, r * 0.28f, paint)
         }
+    }
+
+    /** Thinking and acting spin; paused is two still bars. Only the spinning moods schedule frames. */
+    private fun drawMood(canvas: Canvas, r: Float, mood: OrbMood) {
+        if (mood == OrbMood.PAUSED) {
+            paint.color = Color.WHITE
+            canvas.drawRect(r * 1.42f, r * 1.45f, r * 1.55f, r * 1.85f, paint)
+            canvas.drawRect(r * 1.65f, r * 1.45f, r * 1.78f, r * 1.85f, paint)
+        }
+        if (mood != OrbMood.THINKING && mood != OrbMood.EXECUTING) return
+        arc.color = if (mood == OrbMood.EXECUTING) EMBER else TEXT
+        arc.strokeWidth = r * 0.1f
+        val start = (SystemClock.uptimeMillis() / 4 % 360).toFloat()
+        val inset = r * 0.14f
+        canvas.drawArc(inset, inset, r * 2 - inset, r * 2 - inset, start, if (mood == OrbMood.EXECUTING) 250f else 90f, false, arc)
+        postInvalidateDelayed(SPIN_FRAME_MS)
     }
 }
 
@@ -440,3 +502,6 @@ private const val INK = 0xFF0B0C0E.toInt()
 private const val CARD = 0xFF1C1F24.toInt()
 private const val TEXT = 0xFFF3EFE9.toInt()
 private const val EMBER = 0xFFFF8A3D.toInt()
+private const val RED = 0xFFEF4444.toInt()
+private const val GREY = 0xFF8B9098.toInt()
+private const val SPIN_FRAME_MS = 50L

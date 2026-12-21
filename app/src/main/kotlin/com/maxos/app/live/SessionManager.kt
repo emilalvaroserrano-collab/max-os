@@ -215,7 +215,9 @@ class SessionManager(
             }
         }
         scope.launch {
+            var quietMs = 0L
             while (isActive) {
+                quietMs = dismissCaptions(quietMs)
                 state.update { s ->
                     s.copy(
                         workingIn = tools?.workingIn,
@@ -227,7 +229,7 @@ class SessionManager(
                         }
                     )
                 }
-                delay(50)
+                delay(LEVEL_TICK_MS)
             }
         }
         // Silent updates are attached to the next real update/tool result until
@@ -247,6 +249,17 @@ class SessionManager(
             }
         }
         scope.launch { backend.events.collect(::onEvent) }
+    }
+
+    /** Captions leave the screen once Max has been silent for a while. A typed conversation keeps its text. */
+    private fun dismissCaptions(quietMs: Long): Long {
+        val s = state.value
+        val quiet = !s.textOnly && s.phase == AgentPhase.Listening && s.captions.isNotEmpty() && audio.playbackRemainingMs == 0L
+        if (!quiet) return 0
+        if (quietMs < CAPTION_LINGER_MS) return quietMs + LEVEL_TICK_MS
+        captioner.clear()
+        state.update { it.copy(captions = emptyList(), userLine = "") }
+        return 0
     }
 
     private fun onEvent(e: LiveEvent) {
@@ -398,6 +411,8 @@ class SessionManager(
         const val GOODBYE_MAX_MS = 12_000L
         const val KEEPALIVE_MS = 30_000L
         const val MAX_SILENT = 150
+        const val CAPTION_LINGER_MS = 8_000L
+        private const val LEVEL_TICK_MS = 50L
         val SILENCE = ByteArray(3_200)
     }
 }

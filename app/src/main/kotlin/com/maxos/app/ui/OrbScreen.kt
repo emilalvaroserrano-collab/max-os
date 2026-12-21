@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -66,6 +67,7 @@ import com.maxos.app.core.AgentPhase
 import com.maxos.app.core.AgentState
 import com.maxos.app.core.PendingConfirmation
 import com.maxos.app.live.SessionManager
+import com.maxos.app.storage.AgentSettings
 import java.time.LocalTime
 
 /** The status pill. */
@@ -132,7 +134,9 @@ fun OrbScreen(
             dismissButton = { TextButton(onClick = { explainShare = false }) { Text("Cancel") } }
         )
     }
-    var captions by rememberSaveable { mutableStateOf(true) }
+    val context = LocalContext.current
+    val settings = remember(context) { AgentSettings(context) }
+    var captions by remember { mutableStateOf(settings.captions) }
     Column(modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Wordmark()
@@ -207,7 +211,12 @@ fun OrbScreen(
         )
         if (state.ready && !state.takenOver) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                if (!state.textOnly) BarButton(R.drawable.ic_captions, "Captions", captions, Modifier.weight(1f)) { captions = !captions }
+                if (!state.textOnly) {
+                    BarButton(R.drawable.ic_captions, "Captions", captions, Modifier.weight(1f)) {
+                        captions = !captions
+                        settings.captions = captions
+                    }
+                }
                 if (state.textOnly) {
                     BarButton(R.drawable.ic_mic, "Start voice", false, Modifier.weight(1f), onVoice)
                 } else {

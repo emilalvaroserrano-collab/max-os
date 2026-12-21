@@ -89,6 +89,20 @@ class AgentSettings(context: Context) {
             prefs.edit().putBoolean(KEY_TRAIL, value).apply()
         }
 
+    /** Live captions on the main screen. */
+    var captions: Boolean
+        get() = prefs.getBoolean(KEY_CAPTIONS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_CAPTIONS, value).apply()
+        }
+
+    /** Where the floating orb was last dropped: side, and height as a share of the screen. */
+    var orbSpot: Pair<Boolean, Float>
+        get() = prefs.getBoolean(KEY_ORB_RIGHT, true) to prefs.getFloat(KEY_ORB_HEIGHT, 1f / 3).coerceIn(0f, 1f)
+        set(value) {
+            prefs.edit().putBoolean(KEY_ORB_RIGHT, value.first).putFloat(KEY_ORB_HEIGHT, value.second).apply()
+        }
+
     /** The user's own limit for the conversation store; 0 (off) unless they set one. */
     var autoClearDays: Int
         get() = prefs.getInt(KEY_AUTO_CLEAR, 0)
@@ -116,5 +130,8 @@ class AgentSettings(context: Context) {
         const val KEY_TRAIL = "action_trail"
         const val KEY_AUTO_CLEAR = "auto_clear_days"
         const val KEY_OAUTH = "oauth_client_id"
+        const val KEY_CAPTIONS = "captions"
+        const val KEY_ORB_RIGHT = "orb_right"
+        const val KEY_ORB_HEIGHT = "orb_height"
     }
 }

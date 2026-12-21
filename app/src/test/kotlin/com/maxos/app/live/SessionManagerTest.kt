@@ -120,6 +120,32 @@ class SessionManagerTest {
         )
     }
 
+    @Test fun captionsDismissThemselvesAfterMaxFinishes() = runTest {
+        manager().start()
+        runCurrent()
+        backend.flow.emit(LiveEvent.InputTranscript("open settings"))
+        backend.flow.emit(LiveEvent.OutputTranscript("Opening it."))
+        backend.flow.emit(LiveEvent.TurnComplete)
+        runCurrent()
+        assertEquals(listOf("Opening it."), state.value.captions)
+        advanceTimeBy(SessionManager.CAPTION_LINGER_MS - 1_000)
+        assertEquals(listOf("Opening it."), state.value.captions)
+        advanceTimeBy(2_500)
+        assertTrue(state.value.captions.isEmpty())
+        assertEquals("", state.value.userLine)
+    }
+
+    @Test fun captionsStayWhileMaxIsStillAudible() = runTest {
+        manager().start()
+        runCurrent()
+        audio.playbackRemainingMs = 60_000
+        backend.flow.emit(LiveEvent.OutputTranscript("A long answer."))
+        backend.flow.emit(LiveEvent.TurnComplete)
+        runCurrent()
+        advanceTimeBy(SessionManager.CAPTION_LINGER_MS * 2)
+        assertEquals(listOf("A long answer."), state.value.captions)
+    }
+
     @Test fun textStartsWithoutAudioAndCanSwitchToVoice() = runTest(UnconfinedTestDispatcher()) {
         val m = manager()
         m.start("  Open Settings  ")

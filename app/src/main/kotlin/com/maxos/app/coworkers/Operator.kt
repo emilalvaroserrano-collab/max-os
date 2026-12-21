@@ -58,6 +58,7 @@ class Operator(
         }
         val history = ArrayList<String>()
         var step = 0
+
         /** The latest action that didn't work, quoted when the task gives up. */
         var problem: String? = null
         var inline = true
